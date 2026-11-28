@@ -1037,6 +1037,154 @@ native footer path offline. The current absence of acquisition
 traffic supplies no reason to raise the launch limit. The original
 post-resume PCI failure remains a separate power-management issue.
 
+## Native trace finalization investigation
+
+The cold-boot GUI sidecar records an accepted close, target exit zero and
+parent flush success. The 3,817 surviving sequence values are unique and
+contiguous from 1 through 3,817, with one header and zero footers. No
+launcher termination was requested. This evidence cannot establish
+whether the real target used `ExitProcess` or self-termination, whether
+detach was reached, or whether detach or writing was interrupted.
+
+Synthetic targets returned from the GUI message loop or called
+`TerminateProcess(GetCurrentProcess(),0)` after accepting the same
+`WM_CLOSE`. Both exited zero. Only the returning target produced the
+footer. In an isolated fixture using the previous detach implementation,
+`ExitProcess(0)` while another thread owned the writer lock produced
+target exit zero without a footer and no launcher termination. That
+outcome agrees with the documented shutdown behavior of
+`EnterCriticalSection`. With the lock free but a traced call outstanding,
+the previous detach wrote a clean footer despite the unfinished call.
+Both are concrete failure modes. Neither establishes what happened in
+the vendor process.
+
+The hook now uses nonblocking `TryEnterCriticalSection` and tracks active
+record-producing calls through completion of their logging. It leaves a
+partial trace if either check fails. The parent remains responsible for
+final durability, so there is no flush inside process detach after the
+footer status has already been emitted. Only the hook can create the
+footer, and the independent classifier checks placement, count, duplicate
+sequences and gaps against the recorded exit and flush evidence.
+A complete record stream cannot establish unhooked calls or later
+asynchronous completions. Offline validation covered both real synthetic
+window-close paths, outstanding calls with and without the writer lock,
+and invalid sequences with successful-looking parent metadata.
+The focused Windows PowerShell 5.1 suite passed 42/42. The separately
+built production x86 tracer passed a synthetic normal-exit capture
+with the new pinned binaries and classifier. MSVC reported the
+existing function/data-pointer conversion warnings in import-table
+patching. No vendor process or WR6k driver request was used in testing.
+See the [tracer notes](../../tools/xstream-ioctl-trace/README.md#batch-33-timeout-and-process-lifetime-evidence).
+
+The independently retained kernel raw log and live stdout have the
+same per-code deficit relative to surviving native WR6k completions:
+
+| IOCTL | Native completed | Kernel dispatch | Kernel completion |
+| --- | ---: | ---: | ---: |
+| `CFDC2110` | 482 | 466 | 465 |
+| `CFDC21C0` | 11 | 11 | 10 |
+| All other WR6k codes | 19 | 19 | 19 |
+| Total | 512 | 496 | 494 |
+
+All 496 dispatch records carry the validated GUI PID. All 494 printed
+completions are successful, as are all 512 native completions. The
+missing lines cannot be treated as outstanding or failed requests from
+their counts alone. Agreement between the two DebugView output files
+places the deficit at or before their shared collector stream, subject
+to differences in coverage between kernel and native records. No loss
+marker or per-request shared correlation ID identifies an exact loss
+mechanism. Keep application exit, native stream integrity, kernel
+coverage and hardware functional outcome independent.
+
+## Prepared Single acquisition from Stop
+
+The no-resume gate currently fails. The healthy cold-boot Windows session
+began `2026-11-28T13:15:05.5000000Z`. Power-Troubleshooter event 6745
+records S3 at `16:28:13.8778859Z` and wake at `22:47:56.1406499Z` on
+the same boot. This phase performed only passive host checks and
+synthetic tests. The next active test needs a separately restored
+known-good cold-boot baseline, with any reboot separately approved
+and its possible effect on the FDO-local limit reported. A device
+status of OK by itself does not qualify the post-wake hardware.
+
+Obtain fresh explicit approval for one read-only PCI and bounded BAR
+comparison, one normal captured XStream startup, one deliberate
+`Single` action and at most one automatic kernel-admitted MAM GO.
+Reconfirm the productive x86 disk is physically disconnected. Use
+unchanged `oem109.inf` `0.2026.1126.1` with SYS SHA-256
+`6596BF9F486DABE2A3D1CF36AE8906DB24663381D724B85CB42C34777F3D3D75`.
+Treat the FDO admission count as unmeasured. Keep the cumulative limit,
+Windows DMA-logical mappings, retirement and UnknownActive handling.
+The source-only Dallas correction stays undeployed.
+
+1. Verify the healthy boot marker and no subsequent sleep/wake.
+   Run the single `pci` check and, only with valid live decode and
+   resource correspondence, the three four-byte reads in the
+   [bounded diagnostic procedure](#2-pci-and-three-bounded-reads).
+   Use a fresh private `Batch33-SinglePreflight-01` root instead of the
+   earlier evidence directory. Require the same PCI instance, running
+   driver, no clients, FVER `2`, ACQFVER `3` and a valid idle ONEWIRE
+   sample. On failure, stop before XStream.
+2. Connect an independently verified, safe C1 signal beforehand. A
+   practical reference at the previous 50 ns/div is a 10 MHz sine,
+   200 mVpp and 0 V offset measured at the actual termination. It
+   gives a 100 ns period and at 50 mV/div would span four vertical
+   divisions. Record the actual known source and the acceptance
+   tolerances before starting. Verify the existing C1 display, input
+   scaling and termination, the timebase, and a known crossing of
+   the trigger level. The previous GUI showed C1, positive Edge
+   and 0 mV. If the current settings do not support the reference
+   signal, stop before arming and review the needed settings with
+   the owner.
+3. Run the [same elevated x64 Windows PowerShell 5.1 GUI invocation](#executed-gui-invocation)
+   with the substitutions below. Keep all other paths, artifact
+   hashes, package checks and time limits. Wait for verified capture
+   readiness, one attributable normal GUI process and visible `Stop`.
+   Record an initial screenshot and the empty grid before any action.
+   An unexpected trigger mode, health error or startup GO stops the
+   planned action. No COM observer is used.
+4. Once the capture operator confirms the test is ready, press the
+   physical `SINGLE` button **once** on the WR6200A. Record the
+   operator action in the private journal with UTC and, if needed,
+   an observed time bracket. From Stop, Single arms for one qualified
+   trigger. A second press on an armed scope can force a trigger.
+   Keep the original 240-second deadline and observe for up to
+   30 seconds after the action within that budget. Preserve the first
+   visible waveform or stop evidence, then close the validated GUI as
+   in the previous run. No second press, toggle, COM method call or
+   automatic retry. See the
+   [WaveRunner 6000A operator manual, front panel trigger controls](https://cdn.teledynelecroy.com/files/manuals/wr6a-om-e_rev_g.pdf).
+5. Correlate the UTC action with trigger configuration and calibration,
+   then any `85FB/40/01` / `0x0080` query and acknowledgement,
+   `CFDC2124`/`CFDC2138`, admission or limit denial, DMA mapping and
+   descriptors, GO, IRQ/DPC, completion and mapping retirement.
+   Record any MTT requests without enabling MTT. Require a displayed
+   new C1 waveform matching the known signal in period, amplitude
+   and crossing. A successful DMA completion alone is insufficient.
+   Report which links each capture proves. Record capture integrity,
+   process exit and postflight health. If the GUI stalls, an already
+   approved bounded non-suspending CDB sample may be taken on the
+   verified PID using the existing procedure. A failed or uncertain
+   run consumes the one attempt.
+
+| GUI invocation setting | Value for the proposed attempt |
+| --- | --- |
+| `$ApprovedHead` | Exact clean continuation commit reviewed by the owner |
+| `$traceTools` | `Join-Path $backup 'Batch33-SingleTraceTools-02\tools\xstream-ioctl-trace\build\x86'` |
+| `EvidenceRoot` | `Join-Path $backup 'Batch33-XStreamGui-Single-01'` |
+| `AuthorizationId` | `B33-XSTREAM-SINGLE-01` |
+| `ExpectedXStreamTraceLauncherHash` | `7D026C6DD4CAA25212A7785C29FDACD13AD397653AC9F3A2BBA5F915A10A4CAB` |
+| `ExpectedXStreamTraceHookHash` | `E173C728987A78015896B5F3E398D31A456F6D85FA4FC15FC30C9193A5BAF33D` |
+| `ExpectedXStreamTraceValidatorHash` | `C418122B0944D5B816240149F2CE3BA72B0625C7C24D6F34EA2A8EFC48B0D7F9` |
+
+A demonstrated MAM admission-limit blocker would prioritize the bounded
+repeated-MAM candidate. A matching MAM completion followed by an observed
+MTT blocker would motivate the Windows-compatible MTT path. With no
+event transition after a verified Single action, investigate the measured
+trigger path and wait before changing event, IRQ or DMA behavior.
+The [power-management workstream](../power-pnp-dma-lifetime.md#separate-power-management-workstream)
+remains independent.
+
 ## Repository state
 
 - Starting commit: `f1bbd89dfa57fdac8b74641f859e443456c18ca3`.

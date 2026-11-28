@@ -2,6 +2,13 @@
 
 ## XStream acquisition restoration
 
+- A passive check found an intervening S3 sleep/wake after the healthy
+  cold-boot run. The current no-resume acquisition prerequisite fails.
+  The one-shot Single test is prepared but remains pending a healthy
+  baseline and owner approval. Synthetic close/termination tests
+  reproduced missing-footer cases and verified the hardened tracer.
+  See the [Batch 33 findings and test](handoffs/batch-33-xstream-com-timeout-causality.md#native-trace-finalization-investigation).
+
 - The post-resume snapshot before the cold boot found `1570:0005` in PCI configuration
   space, with Command `0x0000`, Memory Space Enable clear and BAR0–BAR2
   raw values zero. Windows still reported the prior assigned ranges,

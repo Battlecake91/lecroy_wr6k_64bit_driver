@@ -51,7 +51,7 @@ $vs = & $vswhere -latest -products * `
     -property installationPath
 $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars32.bat'
 $compile = '"' + $vcvars + '" >nul && cl /nologo /W4 /WX /O2 /MT ' +
-    '/D_CRT_SECURE_NO_WARNINGS /Fe:"' + $target + '" "' + $targetSource + '"'
+    '/D_CRT_SECURE_NO_WARNINGS /Fe:"' + $target + '" "' + $targetSource + '" user32.lib'
 & $env:ComSpec /d /s /c $compile
 if ($LASTEXITCODE -ne 0) { throw 'Synthetic trace target build failed.' }
 
@@ -254,6 +254,83 @@ try {
     $crashZeroClass = Get-Content -Raw -LiteralPath $crashZeroClassPath | ConvertFrom-Json
     Check 'zero exit code without footer does not falsely imply normal capture' `
         ($crashZeroExit -ne 0 -and $crashZeroClass.Classification -eq 'UNKNOWN_TERMINATION')
+
+    foreach ($case in @(
+        @{ Mode='gui-close'; Complete=$true },
+        @{ Mode='gui-close-self-terminate'; Complete=$false }
+    )) {
+        $windowTrace = Join-Path $privateRoot ($case.Mode + '.jsonl')
+        $windowReady = Join-Path $privateRoot ($case.Mode + '.ready')
+        $windowResult = "$windowTrace.capture-result.json"
+        $windowClassification = Join-Path $privateRoot ($case.Mode + '-classification.json')
+        $env:LECS65_SYNTHETIC_TARGET_MODE = $case.Mode
+        $env:LECS65_SYNTHETIC_DISPATCH_MARKER = "$windowTrace.dispatch"
+        $arguments = '--timeout-seconds 12 "{0}" "{1}" "{2}"' -f $target,$windowTrace,$windowReady
+        $parent = Start-Process -FilePath $launcher -ArgumentList $arguments -PassThru
+        $accepted = $false
+        $until = [DateTime]::UtcNow.AddSeconds(8)
+        while (-not $parent.HasExited -and [DateTime]::UtcNow -lt $until) {
+            if (Test-Path -LiteralPath $windowReady) {
+                $pidLine = Get-Content -LiteralPath $windowReady | Where-Object { $_ -match '^Pid=\d+$' }
+                if ($pidLine) {
+                    $child = Get-Process -Id ([int]($pidLine -replace '^Pid=')) -ErrorAction SilentlyContinue
+                    if ($child -and $child.Path -eq $target -and
+                        $child.MainWindowTitle -eq 'LecS65 trace close fixture') {
+                        $accepted = $child.CloseMainWindow()
+                        break
+                    }
+                }
+            }
+            Start-Sleep -Milliseconds 100
+        }
+        $parent.WaitForExit()
+        Remove-Item Env:LECS65_SYNTHETIC_TARGET_MODE
+        & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile `
+            -NonInteractive -ExecutionPolicy Bypass -File $validator `
+            -TracePath $windowTrace -CaptureResultPath $windowResult `
+            -ResultPath $windowClassification -PrivateEvidenceRoot $privateRoot `
+            -RepositoryRoot $repo -ClassifyOnly
+        $windowMeta = Get-Content -Raw -LiteralPath $windowResult | ConvertFrom-Json
+        $windowClass = Get-Content -Raw -LiteralPath $windowClassification | ConvertFrom-Json
+        $expectedClass = if($case.Complete){'COMPLETE_NORMAL_CAPTURE'}else{'UNKNOWN_TERMINATION'}
+        Check "$($case.Mode) records an accepted window close and the correct footer result" `
+            ($accepted -and $windowMeta.target_exit_code -eq 0 -and
+             $windowMeta.termination -eq 'process_exited' -and
+             $windowMeta.terminate_process_succeeded -eq $false -and
+             $windowMeta.footer_present -eq $case.Complete -and
+             ($parent.ExitCode -eq 0) -eq $case.Complete -and
+             $windowClass.Classification -eq $expectedClass)
+    }
+
+    foreach ($holdLock in @($false,$true)) {
+        $interruptedTrace = Join-Path $privateRoot "interrupted-$holdLock.jsonl"
+        $interruptedReady = Join-Path $privateRoot "interrupted-$holdLock.ready"
+        $interruptedResult = "$interruptedTrace.capture-result.json"
+        $interruptedClassification = Join-Path $privateRoot "interrupted-$holdLock-classification.json"
+        $env:LECS65_SYNTHETIC_TARGET_MODE = 'exit-active-ioctl'
+        $env:LECS65_SYNTHETIC_DISPATCH_MARKER = "$interruptedTrace.dispatch"
+        $env:LECS65_TEST_EXIT_DURING_HOOK = '1'
+        $env:LECS65_TEST_HOLD_TRACE_LOCK = if($holdLock){'1'}else{'0'}
+        try {
+            & $launcher --timeout-seconds 8 $target $interruptedTrace $interruptedReady
+            $interruptedExit = $LASTEXITCODE
+        }
+        finally {
+            Remove-Item Env:LECS65_SYNTHETIC_TARGET_MODE,Env:LECS65_TEST_EXIT_DURING_HOOK,Env:LECS65_TEST_HOLD_TRACE_LOCK
+        }
+        & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile `
+            -NonInteractive -ExecutionPolicy Bypass -File $validator `
+            -TracePath $interruptedTrace -CaptureResultPath $interruptedResult `
+            -ResultPath $interruptedClassification -PrivateEvidenceRoot $privateRoot `
+            -RepositoryRoot $repo -ClassifyOnly
+        $interruptedMeta = Get-Content -Raw -LiteralPath $interruptedResult | ConvertFrom-Json
+        $interruptedClass = Get-Content -Raw -LiteralPath $interruptedClassification | ConvertFrom-Json
+        Check "ExitProcess with an outstanding hook (writer lock held: $holdLock) preserves a partial trace without hanging" `
+            ($interruptedExit -ne 0 -and $interruptedMeta.target_exit_code -eq 0 -and
+             $interruptedMeta.termination -eq 'process_exited' -and
+             -not $interruptedMeta.footer_present -and $interruptedMeta.parent_flush_succeeded -and
+             $interruptedClass.Classification -eq 'UNKNOWN_TERMINATION')
+    }
 
     $malformedTrace = Join-Path $privateRoot 'malformed.jsonl'
     $malformedResult = Join-Path $privateRoot 'malformed.capture-result.json'
@@ -552,6 +629,26 @@ try {
                 -ResultPath $writeFailureResult -PrivateEvidenceRoot $privateRoot `
                 -RepositoryRoot $repo
         })
+
+    foreach ($case in @(
+        @{ Name='sequence-gap'; Rows=@($header,'{"type":"close_handle","seq":2}',$footer); Class='UNKNOWN_TERMINATION' },
+        @{ Name='record-after-footer'; Rows=@($header,$footer,'{"type":"close_handle","seq":1}'); Class='CORRUPT_OR_TRUNCATED' }
+    )) {
+        $structureTrace = Join-Path $privateRoot ($case.Name + '.jsonl')
+        $structureResult = "$structureTrace.capture-result.json"
+        $structureClassification = Join-Path $privateRoot ($case.Name + '-classification.json')
+        [IO.File]::WriteAllLines($structureTrace,[string[]]$case.Rows)
+        [IO.File]::WriteAllText($structureResult,
+            '{"schema":1,"target_pid":1,"target_exit_code":0,"termination":"process_exited","footer_present":true,"footer_write_failed":false,"parent_flush_succeeded":true,"capture_classification":"complete_normal"}')
+        & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile `
+            -NonInteractive -ExecutionPolicy Bypass -File $validator `
+            -TracePath $structureTrace -CaptureResultPath $structureResult `
+            -ResultPath $structureClassification -PrivateEvidenceRoot $privateRoot `
+            -RepositoryRoot $repo -ClassifyOnly
+        $structureClass = Get-Content -Raw -LiteralPath $structureClassification | ConvertFrom-Json
+        Check "parent rejects $($case.Name) despite successful process and flush metadata" `
+            ($structureClass.Classification -eq $case.Class)
+    }
 
     $insideRepo = Join-Path $repo 'private-result-must-not-exist.json'
     Check 'validator rejects public-repository evidence paths' `

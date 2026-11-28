@@ -15,9 +15,10 @@ This file tracks unfinished work and deferred features. The current, verified ca
   capture needs separate approval for one deliberate transition out of
   Stop, with the existing hardware GO limit. Correlate event ownership,
   pending-mask latching, the DPC signal decision and the first
-  `85FB/40/01` transaction if reached. Diagnose the missing native trace
-  footer offline and keep the FDO launch latch unknown.
-  See the [Batch 33 handoff](handoffs/batch-33-xstream-com-timeout-causality.md).
+  `85FB/40/01` transaction if reached. A later S3 interval invalidated the
+  previous no-resume baseline. Restore a healthy baseline separately,
+  use the hardened trace tools and keep the FDO launch latch unknown.
+  See the [prepared experiment](handoffs/batch-33-xstream-com-timeout-causality.md#prepared-single-acquisition-from-stop).
 
 - [ ] **Restore repeatable waveform acquisition.** Verify a displayed C1
   waveform against a known physical input. If startup reaches the one-launch

@@ -136,6 +136,56 @@ static int write_dispatch_marker(void)
     return 1;
 }
 
+static int selfTerminateOnClose;
+
+static LRESULT CALLBACK fixture_window_proc(
+    HWND window,UINT message,WPARAM wParam,LPARAM lParam)
+{
+    if (message == WM_CLOSE && selfTerminateOnClose) {
+        if (!TerminateProcess(GetCurrentProcess(),0)) PostQuitMessage(19);
+        return 0;
+    }
+    if (message == WM_DESTROY) {
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcW(window,message,wParam,lParam);
+}
+
+static int run_fixture_window(int selfTerminate)
+{
+    WNDCLASSW cls;
+    MSG msg;
+    HWND window;
+    BOOL result;
+    ZeroMemory(&cls,sizeof(cls));
+    cls.lpfnWndProc = fixture_window_proc;
+    cls.hInstance = GetModuleHandleW(NULL);
+    cls.lpszClassName = L"LecS65TraceFixture";
+    selfTerminateOnClose = selfTerminate;
+    if (!RegisterClassW(&cls)) return 17;
+    window = CreateWindowExW(0,cls.lpszClassName,L"LecS65 trace close fixture",
+        WS_OVERLAPPEDWINDOW|WS_VISIBLE,CW_USEDEFAULT,CW_USEDEFAULT,360,160,
+        NULL,NULL,cls.hInstance,NULL);
+    if (!window) return 18;
+    while ((result = GetMessageW(&msg,NULL,0,0)) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+    return result == 0 ? (int)msg.wParam : 19;
+}
+
+static DWORD WINAPI issue_interrupted_call(LPVOID event)
+{
+    OVERLAPPED overlapped;
+    DWORD returned = 0;
+    ZeroMemory(&overlapped,sizeof(overlapped));
+    overlapped.hEvent = (HANDLE)event;
+    DeviceIoControl(INVALID_HANDLE_VALUE,TARGET_IOCTL,
+        NULL,0,NULL,0,&returned,&overlapped);
+    return 20;
+}
+
 int wmain(int argc,WCHAR** argv)
 {
     BYTE request[130];
@@ -206,6 +256,17 @@ int wmain(int argc,WCHAR** argv)
     if (modeLength && modeLength < sizeof(mode)/sizeof(mode[0]) &&
         lstrcmpiW(mode,L"hang-after-requests") == 0) {
         for (;;) Sleep(1000);
+    }
+    if (modeLength && modeLength < sizeof(mode)/sizeof(mode[0]) &&
+        (lstrcmpiW(mode,L"gui-close") == 0 ||
+         lstrcmpiW(mode,L"gui-close-self-terminate") == 0))
+        return run_fixture_window(lstrcmpiW(mode,L"gui-close-self-terminate") == 0);
+    if (modeLength && modeLength < sizeof(mode)/sizeof(mode[0]) &&
+        lstrcmpiW(mode,L"exit-active-ioctl") == 0) {
+        HANDLE entered = CreateEventW(NULL,TRUE,FALSE,NULL);
+        if (!entered || !CreateThread(NULL,0,issue_interrupted_call,entered,0,NULL) ||
+            WaitForSingleObject(entered,5000) != WAIT_OBJECT_0) return 21;
+        ExitProcess(0);
     }
     if (modeLength && modeLength < sizeof(mode)/sizeof(mode[0]) &&
         lstrcmpiW(mode,L"exit23") == 0) return 23;

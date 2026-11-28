@@ -129,6 +129,8 @@ if ($ClassifyOnly) {
     $headerCount = 0
     $footerCount = 0
     $traceRecordCount = 0
+    $sequences = New-Object 'System.Collections.Generic.HashSet[long]'
+    $maxSequence = [long]0
     $corrupt = $false
     $traceHeader = $null
     $traceFooter = $null
@@ -151,6 +153,11 @@ if ($ClassifyOnly) {
                 if ([string]::IsNullOrWhiteSpace($line)) { continue }
                 try { $record = $line | ConvertFrom-Json }
                 catch { $corrupt = $true; break }
+                if ($footerCount -ne 0 -or
+                    ($headerCount -eq 0 -and $record.type -ne 'legacy_xstream_user_trace')) {
+                    $corrupt = $true
+                    break
+                }
                 if ($record.type -eq 'legacy_xstream_user_trace') {
                     $headerCount++
                     $traceHeader = $record
@@ -158,8 +165,18 @@ if ($ClassifyOnly) {
                 elseif ($record.type -eq 'trace_footer') {
                     $footerCount++
                     $traceFooter = $record
+                    if ($record.write_failed -isnot [bool]) { $corrupt = $true }
                 }
-                else { $traceRecordCount++ }
+                else {
+                    $sequence = [long]0
+                    if (-not [long]::TryParse([string]$record.seq,[ref]$sequence) -or
+                        $sequence -lt 1 -or -not $sequences.Add($sequence)) {
+                        $corrupt = $true
+                        break
+                    }
+                    $maxSequence = [Math]::Max($maxSequence,$sequence)
+                    $traceRecordCount++
+                }
             }
         }
         finally { $classificationReader.Dispose() }
@@ -178,11 +195,12 @@ if ($ClassifyOnly) {
         [bool]$metadata.footer_present -and
         -not [bool]$metadata.footer_write_failed -and
         [bool]$metadata.parent_flush_succeeded -and
-        [int]$traceFooter.records -eq $traceRecordCount -and
+        [long]$traceFooter.records -eq $traceRecordCount -and
+        $maxSequence -eq $traceRecordCount -and
         [string]$metadata.capture_classification -eq 'complete_normal' -and
         [string]$metadata.termination -eq 'process_exited') {
         $classification = 'COMPLETE_NORMAL_CAPTURE'
-        $reason = 'Target exited, the matching hook footer is valid, and the parent flushed the trace.'
+        $reason = 'Target exited, the hook footer and record sequence agree, and the parent flushed the trace.'
     }
     elseif ($null -ne $metadata -and
         [string]$metadata.termination -like 'launcher_*_terminated' -and
