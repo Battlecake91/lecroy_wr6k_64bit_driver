@@ -77,7 +77,23 @@
   `8202A8BEF7A34FF078E056D2700416D20569C2BDD312E3210C14639D39A7FE0A`.
   The candidate has both DMA modes enabled and a shared limit of two,
   for offline preparation only; any later live use requires separate
-  authorization. It is not expected to complete ordinary startup or regular
+  authorization.
+- The owner authorized offline signing of Batch34-UnsignedCandidate-01.
+  Batch34-SignedCandidate-01 passed INF validation, SYS/CAT Authenticode,
+  catalog membership and SYS/PDB identity checks. The Microsoft kernel
+  signing policy rejected the local test certificate as expected.
+  Signed manifest SHA-256:
+  `F5B2262107288ABE35577E2EDD73CBA7341521E5A2CC3E7E24B7AA8C462D05D9`.
+  Signed SYS SHA-256:
+  `B28F73B1C4BA18491559A2EB00AB925AC15AD1DAB2C990F595DDFF5280F77262`.
+  INF: `788AD0ADEE1D9A57BCE16668175843A8675A8D547623531311C28FCB7D51E5C8`;
+  CAT: `AF71D790C07400354F9EB188C240536B607A45A904869F4479775D25E811AC8E`;
+  PDB: `212FE9C1F124F8A9A85B35AC4261B60F6818081DA5515587B5C3F579CEF5E6FE`.
+  The signer reported 855 functional tests and 66,000 stress iterations
+  in the existing manifest contract. No rebuild or installation occurred.
+  The existing runtime GUI launcher explicitly rejects a shared limit
+  other than one; a separately reviewed two-admission capture mode and
+  fresh owner authorization are required before any live use. It is not expected to complete ordinary startup or regular
   acquisition. No installation, signing or active GO-budget change has
   been authorized; existing runtime launchers still require limit one.
   These are leads, not attribution of the current failure. The current
