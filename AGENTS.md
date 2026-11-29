@@ -36,8 +36,11 @@ Keep this section limited to the latest verified state. Replace obsolete values 
   `D60892A56826EF7B3AD5D0EC87A32AD26E8B950A6DDC25288112C17BE61B5717`.
   Batch 36 installed it once; device OK/problem 0 and service running.
   WDM-v3 MAM and MTT share a cumulative 2048-admission budget per FDO.
-  The current count is unmeasured; PCI preflight and the one authorized
-  captured GUI startup remain pending. See `docs/status.md`.
+  PCI preflight passed and the one captured GUI startup is consumed.
+  The owner reports a Single trace with suspect data, followed by a
+  Timebase Descriptor fatal error on Auto. Current admission count
+  and DMA outcomes are unmeasured; analyze the existing capture
+  before further live work. See `docs/status.md`.
 - A hardened native source implementation of legacy `SetOneRegister` IOCTL `0x0022303C` is present in the merged development revision. Debug and Release x64 builds are verified; loading and hardware behavior are not.
 - The original 43-entry legacy register list and the query/set record ABI are understood well enough for the current native implementation.
 - Batch 35 demonstrated 16 consecutive WDM-v3 DMA completions with
