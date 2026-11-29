@@ -50,6 +50,7 @@
     <IntDir>$(SolutionDir)x64\$(Configuration)\obj\</IntDir>
     <LecPnpStatusDiagnostics Condition="'$(LecPnpStatusDiagnostics)'==''">false</LecPnpStatusDiagnostics>
     <LecWdmV3MamDma Condition="'$(LecWdmV3MamDma)'==''">false</LecWdmV3MamDma>
+    <LecWdmV3MttDma Condition="'$(LecWdmV3MttDma)'==''">false</LecWdmV3MttDma>
     <LecFirstMamExperimentOnly Condition="'$(LecFirstMamExperimentOnly)'==''">false</LecFirstMamExperimentOnly>
     <LecMamLaunchLimit Condition="'$(LecMamLaunchLimit)'==''">0</LecMamLaunchLimit>
   </PropertyGroup>
@@ -119,6 +120,12 @@
   <ItemDefinitionGroup Condition="'$(LecWdmV3MamDma)'=='true'">
     <ClCompile>
       <PreprocessorDefinitions>LECS65_ENABLE_WDM_V3_MAM_DMA=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+
+  <ItemDefinitionGroup Condition="'$(LecWdmV3MttDma)'=='true'">
+    <ClCompile>
+      <PreprocessorDefinitions>LECS65_ENABLE_WDM_V3_MTT_DMA=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
   </ItemDefinitionGroup>
 
