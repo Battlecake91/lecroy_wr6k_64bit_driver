@@ -262,7 +262,110 @@ evidence and safe bounds; cache/bounce-buffer visibility; full dependency
 and lock-order audit; relay/waveform/control root cause. No source changes,
 builds, signing, or live actions authorized or performed by this review.
 
-## 6. Open evidence gaps
+## 6. Proposed integration file scope and review gate
+
+Static direct-call and header dependency inspection of Batch 37 source
+`5fe3c025044cf42d5b8a042510d45dc5a430b2bd` (not a link-map or build
+verification) identifies this existing active path:
+
+```text
+Ioctl.c -> DmaPnpPublication -> DmaPnpStage
+                                |-> DmaSyncStage -> DmaAdapterStage
+                                |-> DmaTransaction -> DmaLayout
+                                +-> existing executor callback
+Acquisition.c / Ioctl.c -> DmaCompletion
+Driver.c / Device.c -> PnpIrpLifetime
+Acquisition.c / Ioctl.c / Driver.c / Device.c -> InterruptControl
+```
+
+Proposed scope, subject to owner approval:
+
+| Source file(s) | Disposition |
+| --- | --- |
+| DmaLayout.c/.h, DmaAdapterStage.c/.h | Reuse reviewed descriptor encoder, adapter and common-buffer ownership. Preserve alignment, range and byte-count checks. |
+| DmaSyncStage.c/.h, DmaPnpStage.c/.h, DmaPnpPublication.c/.h, DmaTransaction.c/.h | Reuse the existing synchronous mapping/transaction/publication dependency group, with focused review of normal completion, mapping retirement, error and teardown paths. Do not invent a third mapping implementation. |
+| DmaCompletion.c/.h, InterruptControl.c, PnpIrpLifetime.c | Reuse necessary completion, shared interrupt-mask and IRP lifetime protection; integrate against September behavior. |
+| Acquisition.c, Ioctl.c, Driver.c, Device.c, LecS65Drv.h | Targeted edits to September files only: registration/mapping boundary, DMA execution and completion ownership, file/process lifetime, IRP admission and PnP/power safety. Preserve normal configuration, commands, events and public ABI. |
+| LecS65AcqDrv.vcxproj | Add only selected sources/headers and reviewed build settings. |
+| DmaV3Transfer.c/.h, DmaScatterGatherStage.c/.h, DmaMappingOwner.c/.h | Not referenced by the inspected active MAM/MTT path. Leave in experimental evidence branch; do not port these alternate mapping implementations. |
+| DmaExperimentGate.c/.h | Contains the first-transfer/cumulative-admission test policy and shape types used by DmaPnpStage.h and Ioctl.c. Retain necessary type and safety dependencies for initial offline integration; do not treat cumulative counts as a functional requirement or broaden live admission without explicit review. |
+| CfDc2110Protocol.c/.h, new register writes, Dallas changes | Not part of the first mapping/lifetime patch unless specific evidence establishes a required dependency. |
+| Pci.c, public include/ ABI | Preserve baseline unless a documented safety dependency requires a focused change. |
+
+### Completion/data visibility qualification
+
+The active synchronous GetScatterGatherListEx path in DmaSyncStage.c
+(:402–408, :126–134) calls FreeAdapterObject(DeallocateObject) on release,
+without an explicit FlushAdapterBuffersEx call. The separate, unreferenced
+MapTransferEx experiment in DmaV3Transfer.c does call FlushAdapterBuffersEx.
+Microsoft documents explicit resource release for the synchronous SG
+path, but also requires that scatter/gather completion ensure data is
+flushed before IRP completion and map-register release:
+- https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nc-wdm-pget_scatter_gather_list_ex
+- https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nc-wdm-pfree_adapter_object
+- https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nc-wdm-pflush_adapter_buffers_ex
+
+The existing release API documentation does not explicitly establish
+cache/bounce-buffer copyback for this precise usage. Do not infer either
+correctness or corruption solely from absence of an explicit flush.
+Resolve the applicable API contract; do not invent a map-register handle
+or invoke a flush before physical completion. If the selected mapping path
+cannot be justified, stop for owner review of a bounded correction.
+No causal relationship to Batch 37 waveform or relay anomalies is proven.
+
+### Historical reference provenance
+
+The September 30 canonical investigation
+(cfdc2194-status-latch-investigation.md, lines 20–75 in 27fcb8c5) records
+Debug/x64 signed package oem99.inf, DriverVer
+09/29/2026,0.2026.930.23, build query 1002, successful idle 29-byte ABI
+test and the owner's subsequent practical no-malfunction report.
+Build 1002 and INF version are identifiers, not cryptographic proof of
+source identity. Seek archived package/manifest and SHA-256 locally,
+read-only; absence of a surviving archive is an explicit evidence gap.
+Do not reinstall the historical package or claim individual feature
+results that were not recorded.
+
+### Patch sequence and acceptance gate
+
+All steps below are proposed; no source patch or live test is authorized
+by this review.
+
+1. Pin the September source and preserve both historical and Batch 37
+   references. Create an isolated source branch from the September
+   reference with the mandatory contract present. Record exact installed
+   provenance if available, otherwise retain the explicit uncertainty.
+2. Integrate the necessary IRP/PnP, file/process and IRQ/DPC/timer
+   lifetime dependency group; preserve normal startup/command/event
+   semantics. Check admission, cancellation, START failure, teardown
+   ordering and lock ordering. Do not activate or ship an intermediate
+   PFN-based driver.
+3. Integrate the existing active mapping dependency group and replace
+   only the September mapping/transfer ownership boundary for MAM and
+   MTT. Preserve registration data extent, normal request/response and
+   acquisition semantics. Resolve completion/data visibility and the
+   historical MTT variant before qualifying compatibility. Keep
+   unknown-active resources quarantined; no unsafe fallback.
+4. Focused offline regression: descriptor decoding and total byte coverage,
+   registration range, MAM/MTT response lengths and status, normal
+   completion/event order, mapping release ordering, pre-launch failures,
+   cancellation/timeout quarantine, file close, stop/remove and failed
+   start. Select applicable existing tests rather than importing every
+   experimental test contract. Verify Debug and Release builds and
+   source/package provenance. Neither build nor dry tests qualify hardware.
+5. Present the complete candidate and known-signal acceptance matrix
+   before one owner-authorized hardware milestone. Do not silently
+   extend admission or use a test limit as a substitute for normal
+   operation. Stop on unexpected relays or other regression and isolate
+   the affected change. Rollback reference is the pinned September
+   source tree; do not reinstall its unsafe historical binary.
+
+The module selection is source-backed, but no compile/link verification
+or full lock-order proof has yet been performed. The approved implementation
+must resolve remaining ownership, data visibility and MTT evidence gaps;
+no architecture change, new feature, or live action is implied.
+
+## 7. Open evidence gaps
 
 Exact installed September SYS/source identity; detailed historical
 per-feature timings and tolerances; complete comparison of both driver
