@@ -369,8 +369,18 @@
   action is authorized. The consumed Batch 36 exception was replaced
   by the exact Batch 37 signed manifest and SYS pins, finite shared
   100000-admission limit and B37-XSTREAM-GUI-01. The ordinary
-  one-admission rule remains unchanged. Local contract checks and
-  installation are pending.
+  one-admission rule remains unchanged. Source contracts passed 80/80
+  at launcher commit `6246df8b`. One installation and one capture
+  completed PASS at 2026-11-29T20:13:20.6824898Z, with no PnP restart,
+  no-launch or XStream invocations. Windows bound `oem113.inf`,
+  version `0.2026.1129.4`, to the stable PCI instance; status OK,
+  problem 0, service Running, installed SYS SHA-256 matching the
+  signed candidate. Revised native runner completed the real
+  180-second DebugView installation capture successfully. This
+  establishes installation-capture finalization, not yet high-volume
+  live XStream capture finalization. Evidence Batch37-InstallWithCapture-01.
+  Read-only PCI/resource/register preflight and authorized GUI
+  session remain pending; waveform correctness is unproven.
   Real DebugView finalization and full launcher mock qualification
   remain open. Use a known input stimulus to assess waveform fidelity.
   Private evidence: Batch36-XStreamGui-01.
