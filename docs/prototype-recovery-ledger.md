@@ -167,7 +167,102 @@ blob IDs above; the September installed binary/build manifest has not
 been independently recovered here. No source, build, signing or hardware
 change has been made by this analysis.
 
-## 5. Open evidence gaps
+## 5. Mapping and lifetime dependency review (2026-11-30)
+
+Source inspection of the two revisions pinned in section 4; no code or live
+test. The following are proposed integration constraints, not patch approval.
+
+- **Registration and buffer ABI:** September Acquisition.c:116–360 builds
+  CPU-PFN descriptors at registration; November :691–803 retains the
+  existing MDL-chain construction and the four-byte non-data portion of
+  the registered size, and omits PFN table construction on the safe path.
+  Preserve the registered buffer range, token ABI and process ownership.
+  Do not conflate file lifetime with a new per-handle token namespace.
+- **Actual Batch 37 mapping path:** Ioctl.c:4212 and :4117 call
+  LecDmaPnpExecuteLegacyTransfer (DmaPnpStage.c:374–639), which maps
+  through LecSgSyncMapNoLaunch (DmaSyncStage.c:321–453), copies logical
+  segments, encodes the common table, calls the existing executor bridge
+  and retires the mapping before reporting success. The actual path is
+  synchronous GetScatterGatherListEx with offset zero and WriteToDevice
+  FALSE; release uses FreeAdapterObject (DmaSyncStage.c:126–134).
+  Do not mistake the separate MapTransferEx implementation in
+  DmaV3Transfer.c for this runtime path or import parallel DMA backends.
+  Microsoft documents synchronous GetScatterGatherListEx and explicit
+  FreeAdapterObject release:
+  https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nc-wdm-pget_scatter_gather_list_ex
+  Verify the exact cache/bounce-buffer visibility contract and completion
+  ordering before reuse; the source and completion counts do not prove
+  that user-visible sample bytes are correct.
+- **Descriptor format:** September Acquisition.c:116–256 and November
+  DmaLayout.c:10–131 both use DWORD counts, address entries, page links,
+  and a zero terminator. The newer encoder checks 32-bit DMA address
+  ranges and exact mapped byte totals, splits logical segments at page
+  boundaries, and reserves the link slot even when appending a final
+  terminator. Candidate for reuse. Test decoded logical byte coverage,
+  offsets, chain boundaries, capacity and termination; do not demand
+  identical numerical CPU and device addresses.
+- **MAM:** September Ioctl.c:3385–3696 versus November :3781–3965 and
+  :4139–4253 retains the observed normal-path configuration values,
+  shadow updates, transfer count and four-byte success response.
+  The mapping, launch synchronization, and completion qualification
+  differ. Preserve the baseline control logic, normal ordering and
+  response, and isolate mapping/lifetime changes.
+- **Specific MTT compatibility delta:** September Ioctl.c:2942–3003
+  allows a registered transfer when the requested launch units cover its
+  data bytes; its comment records a 0x180 launch accepted for the same
+  0x400-byte registration as the usual 0x80 launch. November
+  Ioctl.c:3185–3252 retains that outer validation, but
+  LecExecuteWdmMttTransferLocked (:4083–4138) and its executor (:3971–4082)
+  reject every launch value except 0x80 and every data size except 0x400.
+  A request otherwise accepted by the September caller can therefore
+  produce a failing local protocol response in November. The source
+  comment is historical evidence, not a newly verified raw trace.
+  Check the existing private trace and hardware transfer bounds before
+  restoring the observed variant; do not remove admission safeguards
+  wholesale. Keep the eight-byte response semantics. No causal link to
+  relay cycling has been established.
+- **Completion ownership:** September Acquisition.c:674–807 reads
+  CurrentTransfer and signals its event; November :1096–1256 protects
+  that lookup with DmaCompletionLock and qualifies the DMA signal by
+  generation. Legacy command-event branches remain present. Reuse
+  necessary lifetime synchronization without changing normal IRQ/event
+  ordering. A software generation is not a hardware tag and cannot
+  prove physical bus-idle after timeout.
+- **PnP/file lifetime:** September Device.c:527–578 tears down resources
+  without the later IOCTL drain; Driver.c:258–281 frees process
+  registrations on CLOSE. November Driver.c:261–404, Device.c:482–774,
+  Acquisition.c:574–688 and :1350–1391 add remove locks, admission/drain,
+  last-file-of-owner cleanup and interrupt/DPC quiescence. Preserve the
+  required coordinated lifetime protection. Review START failure,
+  STOP/REMOVE, cancellation, timer lifetime and lock order together;
+  no unrelated power-management expansion. Unknown-active DMA retains
+  pages and mapping ownership across teardown; this is a non-production
+  recovery limitation, not an accepted permanent solution.
+
+Proposed dependency selection (owner review required):
+1. Preserve the September registration, request/response and acquisition
+   configuration paths. Retain the existing validated WDM mapping,
+   descriptor and common-buffer components as candidates; audit their
+   transitive dependencies (adapter, sync owner, publication, transaction
+   and completion) before importing, not every experimental module.
+2. Integrate necessary file/process and PnP/IRQ/DPC lifetime protection as
+   one coherent safety dependency, not as a separate redesign.
+3. Preserve MAM and MTT behavior including historically observed request
+   shapes where mapping and hardware bounds are justified. Resolve the
+   exact-shape MTT discrepancy from existing evidence first.
+4. Keep the experimental cumulative admission budget separate from normal
+   operation. No broadened admission without explicit owner review.
+5. Require focused offline checks for mapping coverage, response bytes,
+   normal event order, error propagation and teardown. Then one separately
+   approved known-signal functional regression. Do not treat a dry test as
+   functional acceptance.
+
+Still open: exact September installed SYS provenance; raw MTT variant
+evidence and safe bounds; cache/bounce-buffer visibility; full dependency
+and lock-order audit; relay/waveform/control root cause. No source changes,
+builds, signing, or live actions authorized or performed by this review.
+
+## 6. Open evidence gaps
 
 Exact installed September SYS/source identity; detailed historical
 per-feature timings and tolerances; complete comparison of both driver
