@@ -12,9 +12,22 @@ It is not a project history, changelog, investigation log, or handoff archive.
 - The repository is public. Do not commit proprietary LeCroy binaries, private traces, license data, raw Dallas EEPROM images, secrets, or other non-public artifacts.
 - New durable technical findings must be recorded in the appropriate canonical repository documentation.
 
-## 2. Project goal
+## 2. Project goal and mandatory development contract
 
-Develop a safe, maintainable Windows x64 replacement driver for the LeCroy WR6k acquisition hardware.
+Develop the functionally verified September x64 prototype into a safe,
+maintainable driver while preserving its working oscilloscope behavior.
+
+**Mandatory:** read and obey [the prototype-first development contract](docs/prototype-development-contract.md)
+and use [the recovery ledger](docs/prototype-recovery-ledger.md) for current work.
+These rules override previous development plans and handoffs. Only the owner
+may approve a change of direction, architecture, scope or these rules.
+No bulk merge of the November experimental branch into the prototype.
+Preserve safe DMA mapping and lifetime requirements; no unsafe fallback.
+Every source change needs a concrete defect/requirement and focused
+acceptance criteria. New regressions stop further live testing and take
+priority. Two unsuccessful correction attempts require root-cause analysis,
+not another speculative patch. Copy these rules onto any new source branch
+before coding. Dry/ABI/DMA success never substitutes for functional acceptance.
 
 Long-term release target:
 - normal installation without Windows test-signing mode;
@@ -31,26 +44,28 @@ Keep this section limited to the latest verified state. Replace obsolete values 
 - XStream on x64 has demonstrated real waveform acquisition and normal oscilloscope operation for the already-tested acquisition controls.
 - Last established real-PCI safe ABI baseline: 9/9 PASS.
 - Last established hardware regression milestone: 11/11 PASS.
-- The current x64 test package is `oem109.inf`, version `0.2026.1126.1`, with
-  loaded SYS SHA-256
-  `6596BF9F486DABE2A3D1CF36AE8906DB24663381D724B85CB42C34777F3D3D75`.
-  It has `MamLaunchLimit=1`. Batch 31 installed it once; R0 9/9 and R1 2/2
-  passed with per-command evidence. This does not authorize XStream, acquisition,
-  or another MAM launch. See `docs/status.md` and the Batch 31 handoff.
+- The current x64 test package is `oem113.inf`, version `0.2026.1129.4`,
+  with System32 SYS SHA-256
+  `E674683582D202D2362AC28F5B79400A95FEE449EA98FCD4EC07958B6A0ADB76`.
+  Batch 37 installed it once; device OK/problem 0 and service running.
+  WDM-v3 MAM and MTT share a finite 100000-admission budget per FDO.
+  Updated native runner passed the installation capture. Hardware
+  preflight passed and the authorized GUI session is consumed.
+  The owner reports unavailable channel adjustments and a suspect
+  displayed trace. Analyze existing evidence before further live
+  work; waveform correctness remains unqualified. See `docs/status.md`.
 - A hardened native source implementation of legacy `SetOneRegister` IOCTL `0x0022303C` is present in the merged development revision. Debug and Release x64 builds are verified; loading and hardware behavior are not.
 - The original 43-entry legacy register list and the query/set record ABI are understood well enough for the current native implementation.
-- The one-channel `CFDC2124`/`CFDC2138` MAM request uses WDM-v3 DMA-logical
-  addresses and preserves the original register/completion sequence. One
-  bounded 16-byte transfer passed with physical IRQ/DPC evidence and normal
-  retirement on an earlier candidate. The installed `oem109.inf` candidate
-  allows at most one MAM launch. Batch 32 made one authorized XStream/COM
-  attempt: root activation succeeded, but the first `Acquisition` lookup ended
-  with RPC server unavailable (`0x800706BA`). Its private trace is partial,
-  contains no family-2 opcode `0x03` or direct `CFDC2138` call, and has no
-  footer. No explicit `Acquire()` or waveform was observed. Kernel capture
-  contains no `CFDC2138`/`MAMRGO` marker; no GO was observed, but the FDO-local
-  launch latch cannot be read, so do not retry or assume the limit is unused.
-  See `docs/handoffs/batch-32-mam-status-xstream-qualification.md`.
+- Batch 37 reported 22,627 successful DMA transactions but failed functional
+  qualification: unavailable channel settings, suspect waveform, repeated
+  relay switching on every acquisition. Further live work is stopped.
+- Preferred functional source reference is September 30 commit
+  `27fcb8c50ed7fb6a8dedc82800ffe382da17f689`; exact installed identity
+  remains to be verified. The experimental branch is evidence only.
+  No source restoration or active test is authorized by this status.
+- Suspend/resume is a separate unresolved workstream: live PCI Command
+  and BAR assignments were lost despite reported D0. Confirm decode and
+  resource correspondence before MMIO after resume.
 - Dallas WRITE `0x00223088` and serial FPGA/GPIO writer `0xCFDC2130` remain deliberately absent from the native driver.
 
 Detailed and rapidly changing test status belongs in `docs/status.md`, not in this file.
@@ -87,7 +102,10 @@ These constraints remain until explicitly superseded by better evidence and an o
 This section contains only work that is currently relevant across workstreams.
 
 Current project-wide decision:
-- Prioritize safe PnP/remove/power and outstanding-I/O lifetime handling, including DMA, IRQ, DPC and timer quiescence, before expanding native hardware-write features. See `docs/legacy-x86-x64-gap-audit.md` for evidence and implementation order.
+- Recover the September functional baseline and identify the smallest
+  necessary safety/correctness changes using the recovery ledger. Do not
+  start implementation or further hardware tests before the evidence-based
+  integration plan is reviewed by the owner. Defer unrelated work.
 
 Deliberately deferred:
 - Dallas WRITE support until disposable/recoverable hardware is available.
@@ -151,6 +169,7 @@ Treat this file as a bounded current-state document.
 Keep the implementation chat alive as long as practical and protect its context from analysis-heavy work.
 
 - The active implementation chat is the single writer for the current coding workstream.
+- The remote ChatGPT implementation chat owns source changes, builds, CI, test interpretation and documentation. Local Codex is reserved for necessary local diagnostics and execution of prepared tests, not parallel development. Prefer direct owner-operated commands when practical. Respect tool limitations and obtain fresh owner approval for active hardware experiments.
 - Its primary responsibilities are implementation, integration, documentation updates, test interpretation, and maintaining continuity of its own changes.
 - It should avoid performing deep reverse engineering, broad trace analysis, large binary inspection, or exploratory research when that work can be delegated to a separate analysis chat.
 - When analysis is needed, the implementation chat should formulate a narrow task describing:
@@ -178,7 +197,7 @@ Minimize context use without sacrificing correctness.
 At the start of a normal chat:
 1. Read `AGENTS.md`.
 2. Read only the topic-specific handoff explicitly named by the owner, if one is supplied.
-3. Read no other documentation automatically.
+3. Read the mandatory prototype-first development contract and recovery ledger. Read no other documentation automatically.
 
 For repository inspection:
 1. Prefer filename, symbol, or exact-text search.

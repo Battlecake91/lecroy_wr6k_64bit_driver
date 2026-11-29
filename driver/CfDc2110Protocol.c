@@ -39,7 +39,8 @@ LecCfDc2110PlanFamily2Opcode03(
 
     commandOutput = LecCfDc2110ReadU16(Buffer);
     commandPayload = LecCfDc2110ReadU16(Buffer + 2);
-    if (commandPayload != LECS65_CFDC2110_OPCODE03_COMMAND_PAYLOAD) {
+    if (commandPayload != LECS65_CFDC2110_OPCODE03_COMMAND_PAYLOAD &&
+        commandPayload != LECS65_CFDC2110_OPCODE03_SHORT_COMMAND_PAYLOAD) {
         return LecCfDc2110Opcode03Invalid;
     }
     commandSpan = 8U + commandPayload;

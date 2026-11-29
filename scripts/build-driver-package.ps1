@@ -19,6 +19,9 @@
 .PARAMETER WdmV3MamDma
   Build both configurations with the development-only WDM-v3 MAM DMA launch
   gate enabled and require the selected SYS and manifest to identify that mode.
+.PARAMETER WdmV3MttDma
+  Enable the bounded WDM-v3 MTT helper path. Requires WDM-v3 MAM and a
+  positive shared launch budget; never authorizes installation or launch.
 .PARAMETER FirstMamExperimentOnly
   Restrict the gated MAM build to one 16-byte channel-0x30/config-0xC00 request
   per loaded FDO, with exactly one segment and a terminator.
@@ -47,6 +50,8 @@ param(
     [switch]$PnpStatusDiagnostics,
 
     [switch]$WdmV3MamDma,
+
+    [switch]$WdmV3MttDma,
 
     [switch]$FirstMamExperimentOnly,
 
@@ -186,6 +191,17 @@ function Assert-WdmV3MamDmaMarkerState {
         -Marker 'LECS65_WDM_V3_MAM_DMA_ENABLED'
     if ($present -ne $ExpectedEnabled) {
         throw "WDM-v3 MAM DMA marker state mismatch in $Path. Expected=$ExpectedEnabled Actual=$present"
+    }
+}
+
+function Assert-WdmV3MttDmaMarkerState {
+    param(
+        [Parameter(Mandatory=$true)][string]$Path,
+        [Parameter(Mandatory=$true)][bool]$ExpectedEnabled
+    )
+    $present = Test-AsciiMarker -Path $Path -Marker 'LECS65_WDM_V3_MTT_DMA_ENABLED'
+    if ($present -ne $ExpectedEnabled) {
+        throw "WDM-v3 MTT DMA marker mismatch in $Path. Expected=$ExpectedEnabled Actual=$present"
     }
 }
 
@@ -443,6 +459,8 @@ function Assert-ManifestComplete {
         ForEach-Object { [bool]$_.PnpStatusDiagnostics } | Select-Object -Unique)
     $dmaModes = @($Manifest.Build.Configurations |
         ForEach-Object { [bool]$_.WdmV3MamDma } | Select-Object -Unique)
+    $mttModes = @($Manifest.Build.Configurations |
+        ForEach-Object { [bool]$_.WdmV3MttDma } | Select-Object -Unique)
     $experimentModes = @($Manifest.Build.Configurations |
         ForEach-Object { [bool]$_.FirstMamExperimentOnly } | Select-Object -Unique)
     $launchLimits = @($Manifest.Build.Configurations |
@@ -458,6 +476,13 @@ function Assert-ManifestComplete {
         $configurationModes[0] -ne [bool]$Manifest.Build.PnpStatusDiagnostics -or
         $dmaModes.Count -ne 1 -or
         $dmaModes[0] -ne [bool]$Manifest.Build.WdmV3MamDma -or
+        $mttModes.Count -ne 1 -or
+        $mttModes[0] -ne [bool]$Manifest.Build.WdmV3MttDma -or
+        $Manifest.Build.WdmV3MttDmaMarker -ne 'LECS65_WDM_V3_MTT_DMA_ENABLED' -or
+        ([bool]$Manifest.Build.WdmV3MttDma -and
+            (-not [bool]$Manifest.Build.WdmV3MamDma -or
+             [bool]$Manifest.Build.FirstMamExperimentOnly -or
+             [int]$Manifest.Build.MamLaunchLimit -le 0)) -or
         $experimentModes.Count -ne 1 -or
         $experimentModes[0] -ne [bool]$Manifest.Build.FirstMamExperimentOnly -or
         $launchLimits.Count -ne 1 -or
@@ -632,6 +657,10 @@ if (-not $Sign -and -not [string]::IsNullOrWhiteSpace($CertificateThumbprint)) {
 
 Assert-DriverVer -Value $DriverVer
 
+if ($WdmV3MttDma -and (-not $WdmV3MamDma -or $FirstMamExperimentOnly -or $MamLaunchLimit -le 0)) {
+    throw 'WdmV3MttDma requires WdmV3MamDma and a positive shared MamLaunchLimit, without FirstMamExperimentOnly.'
+}
+
 if ($FirstMamExperimentOnly -and -not $WdmV3MamDma) {
     throw 'FirstMamExperimentOnly requires WdmV3MamDma.'
 }
@@ -678,6 +707,7 @@ try {
     Write-Host "Runtime configuration: $RuntimeConfiguration"
     Write-Host ("PnP status diagnostics: {0}" -f [bool]$PnpStatusDiagnostics)
     Write-Host ("WDM-v3 MAM DMA gate: {0}" -f [bool]$WdmV3MamDma)
+    Write-Host ("WDM-v3 MTT DMA gate: {0}" -f [bool]$WdmV3MttDma)
     Write-Host ("First MAM experiment only: {0}" -f [bool]$FirstMamExperimentOnly)
     Write-Host ("MAM launch limit: {0}" -f $MamLaunchLimit)
     Write-Host ("Signing requested: {0}" -f [bool]$Sign)
@@ -690,11 +720,11 @@ try {
 
     $null = Invoke-ScriptCaptured -Name 'Debug x64 driver and tools build' `
         -FilePath $buildDriver `
-        -Arguments @{ Configuration = 'Debug'; BuildLecdiag = $true; BuildLecwatch = $true; PnpStatusDiagnostics = [bool]$PnpStatusDiagnostics; WdmV3MamDma = [bool]$WdmV3MamDma; FirstMamExperimentOnly = [bool]$FirstMamExperimentOnly; MamLaunchLimit = $MamLaunchLimit; Rebuild = $true } `
+        -Arguments @{ Configuration = 'Debug'; BuildLecdiag = $true; BuildLecwatch = $true; PnpStatusDiagnostics = [bool]$PnpStatusDiagnostics; WdmV3MamDma = [bool]$WdmV3MamDma; WdmV3MttDma = [bool]$WdmV3MttDma; FirstMamExperimentOnly = [bool]$FirstMamExperimentOnly; MamLaunchLimit = $MamLaunchLimit; Rebuild = $true } `
         -LogPath (Join-Path $evidenceDir 'build-debug.log')
     $null = Invoke-ScriptCaptured -Name 'Release x64 driver build' `
         -FilePath $buildDriver `
-        -Arguments @{ Configuration = 'Release'; PnpStatusDiagnostics = [bool]$PnpStatusDiagnostics; WdmV3MamDma = [bool]$WdmV3MamDma; FirstMamExperimentOnly = [bool]$FirstMamExperimentOnly; MamLaunchLimit = $MamLaunchLimit; Rebuild = $true } `
+        -Arguments @{ Configuration = 'Release'; PnpStatusDiagnostics = [bool]$PnpStatusDiagnostics; WdmV3MamDma = [bool]$WdmV3MamDma; WdmV3MttDma = [bool]$WdmV3MttDma; FirstMamExperimentOnly = [bool]$FirstMamExperimentOnly; MamLaunchLimit = $MamLaunchLimit; Rebuild = $true } `
         -LogPath (Join-Path $evidenceDir 'build-release.log')
     $null = Invoke-ScriptCaptured -Name 'Complete Dry regression' `
         -FilePath $dryRunner `
@@ -759,6 +789,8 @@ try {
             -ExpectedEnabled ([bool]$PnpStatusDiagnostics)
         Assert-WdmV3MamDmaMarkerState -Path $sys `
             -ExpectedEnabled ([bool]$WdmV3MamDma)
+        Assert-WdmV3MttDmaMarkerState -Path $sys `
+            -ExpectedEnabled ([bool]$WdmV3MttDma)
         Assert-FirstMamExperimentMarkerState -Path $sys `
             -ExpectedEnabled ([bool]$FirstMamExperimentOnly)
         Assert-MamLaunchLimitMarkerState -Path $sys -ExpectedLimit $MamLaunchLimit
@@ -783,6 +815,7 @@ try {
             Configuration = $configuration
             PnpStatusDiagnostics = [bool]$PnpStatusDiagnostics
             WdmV3MamDma = [bool]$WdmV3MamDma
+            WdmV3MttDma = [bool]$WdmV3MttDma
             FirstMamExperimentOnly = [bool]$FirstMamExperimentOnly
             MamLaunchLimit = $MamLaunchLimit
             SYS = [ordered]@{
@@ -814,6 +847,8 @@ try {
         -ExpectedEnabled ([bool]$PnpStatusDiagnostics)
     Assert-WdmV3MamDmaMarkerState -Path $packageSys `
         -ExpectedEnabled ([bool]$WdmV3MamDma)
+    Assert-WdmV3MttDmaMarkerState -Path $packageSys `
+        -ExpectedEnabled ([bool]$WdmV3MttDma)
     Assert-FirstMamExperimentMarkerState -Path $packageSys `
         -ExpectedEnabled ([bool]$FirstMamExperimentOnly)
     Assert-MamLaunchLimitMarkerState -Path $packageSys -ExpectedLimit $MamLaunchLimit
@@ -917,6 +952,8 @@ try {
         -ExpectedEnabled ([bool]$PnpStatusDiagnostics)
     Assert-WdmV3MamDmaMarkerState -Path $packageSys `
         -ExpectedEnabled ([bool]$WdmV3MamDma)
+    Assert-WdmV3MttDmaMarkerState -Path $packageSys `
+        -ExpectedEnabled ([bool]$WdmV3MttDma)
     Assert-FirstMamExperimentMarkerState -Path $packageSys `
         -ExpectedEnabled ([bool]$FirstMamExperimentOnly)
     Assert-MamLaunchLimitMarkerState -Path $packageSys -ExpectedLimit $MamLaunchLimit
@@ -962,7 +999,9 @@ try {
             PnpStatusDiagnostics = [bool]$PnpStatusDiagnostics
             DiagnosticMarker = 'PNP_STATUS:'
             WdmV3MamDma = [bool]$WdmV3MamDma
+            WdmV3MttDma = [bool]$WdmV3MttDma
             WdmV3MamDmaMarker = 'LECS65_WDM_V3_MAM_DMA_ENABLED'
+            WdmV3MttDmaMarker = 'LECS65_WDM_V3_MTT_DMA_ENABLED'
             FirstMamExperimentOnly = [bool]$FirstMamExperimentOnly
             FirstMamExperimentMarker = 'LECS65_FIRST_MAM_EXPERIMENT_ONLY'
             MamLaunchLimit = $MamLaunchLimit

@@ -2,26 +2,52 @@
 
 This file tracks unfinished work and deferred features. The current, verified capabilities are summarized in the [README](../README.md); durable reverse-engineering evidence belongs in the [architecture](legacy-driver-architecture.md), [coverage audit](legacy-executable-code-coverage.md) and other canonical technical docs. Entries here are not claims of implemented functionality.
 
-## Active compatibility work
+## Only active milestone: prototype recovery
 
-- [ ] **Runtime-qualify restored `CFDC2110` family-2 opcode `0x03`, then
-  requalify one waveform.** The native exact-shape transport path remains
-  Dry-qualified; do not fabricate the opaque request body. The Batch 28 XStream
-  COM attempt on `oem108.inf` failed resolving `Acquisition` with RPC server
-  unavailable (`0x800706BA`). Batch 31 installed the fixed signed candidate as
-  `oem109.inf` and passed R0 9/9 plus R1 2/2. That safe ABI result does not
-  authorize XStream. RPC server lifetime and the corrected opcode-`0x03`
-  request/response remain unresolved. Batch 32 performed one freshly
-  authorized attempt on `oem109.inf`: root COM activation succeeded, then the
-  `Acquisition` lookup failed with the same RPC error. The private trace ended
-  partial at the bounded timeout, contains no opcode `0x03` or direct
-  `CFDC2138` call, and no waveform was observed. The kernel trace had no
-  `CFDC2138`/`MAMRGO` marker; no GO was observed, but the FDO launch latch is
-  unreadable, so do not retry or assume the launch limit is unused. See the
-  [Batch 31 handoff](handoffs/batch-31-package-qualification.md). Batch 32
-  also passed the focused observer suites and rebuilt/validated the production
-  trace launcher/hook. See the
-  [Batch 32 handoff](handoffs/batch-32-mam-status-xstream-qualification.md).
+The [mandatory development contract](prototype-development-contract.md)
+and [recovery ledger](prototype-recovery-ledger.md) supersede the old
+implementation order. The backlog below is deferred; none of it authorizes
+a new implementation or live test.
+
+- [ ] Identify and freeze the exact last functionally accepted September
+  driver/include tree (preferred reference `27fcb8c50ed7fb6a8dedc82800ffe382da17f689`)
+  and correlate archived build/install evidence.
+- [ ] Compare that source with the November experimental tree by relevant
+  behavior and ownership boundaries; document minimal necessary changes,
+  safety dependencies, regressions and evidence.
+- [ ] Present the selective integration plan and milestone acceptance
+  matrix for owner review before changing driver source.
+- [ ] On approval, implement on a separate baseline-derived branch;
+  preserve the functional reference and experimental branch.
+- [ ] After offline review and fresh owner authorization, qualify the
+  combined milestone against a known signal and all applicable historical
+  functions, including relay behavior. Stop on regression.
+
+## Deferred compatibility backlog (historical plans, not current instructions)
+
+
+- [ ] **Qualify suspend/resume separately.** Determine the WDM power-policy
+  owner, trace system/device SET_POWER ordering, then qualify PCI decode,
+  vendor context and IRQ/DMA admission after D0. See the
+  [power-management workstream](power-pnp-dma-lifetime.md#separate-power-management-workstream).
+- [ ] **Qualify the observed 128-byte family-2 opcode-`0x03` variant offline.**
+  The current exact-shape gate accepts the 130-byte form and rejects the
+  128-byte form before transport. Verify the shorter record against the
+  original sender, add only the bounded second shape to the shared planner,
+  and preserve the existing fetch timeout, output framing and DMA gates.
+  See the [first measured transport incompatibility](handoffs/batch-33-xstream-com-timeout-causality.md#first-measured-transport-incompatibility).
+- [ ] **Qualify the first deliberate acquisition.** The last GUI exited
+  before Stop and C1 could be confirmed. Once the transport blocker is
+  addressed and a new run is separately approved, establish the GUI baseline
+  and correlate one Single action against the pending query, IRQ/DPC and
+  DMA evidence. Keep the FDO launch count unmeasured.
+
+- [ ] **Restore repeatable waveform acquisition.** Verify a displayed C1
+  waveform against a known physical input. If startup reaches the one-launch
+  limit, qualify successive matched completions and mapping retirements with
+  a separately approved bounded candidate before selecting regular serialized
+  admission. Preserve quarantine and investigate MTT once startup actually
+  reaches that request. See [DMA architecture](dma-architecture.md#readiness-for-repeated-xstream-mam-transfers).
 
 - [ ] **Establish recoverable Verifier readiness.** Create and boot-test
   official Windows 10 x64 UEFI recovery media; copy the hash-verified rollback,

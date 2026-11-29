@@ -84,6 +84,7 @@ static LARGE_INTEGER g_qpcFrequency;
 static volatile LONG g_initialized;
 static volatile LONG g_recordsSinceFlush;
 static volatile LONG g_writeFailed;
+static volatile LONG g_activeRecords;
 static DWORD g_deviceIoControlTls = TLS_OUT_OF_INDEXES;
 
 static BOOL WINAPI HookDeviceIoControl(HANDLE,DWORD,LPVOID,DWORD,LPVOID,DWORD,LPDWORD,LPOVERLAPPED);
@@ -122,12 +123,14 @@ static LONG NTAPI HookNtCreateFile(
     PVOID eaBuffer,
     ULONG eaLength)
 {
-    char* objectName = copy_object_name_utf8(objectAttributes);
+    char* objectName;
     LONG status;
     HANDLE result = NULL;
     ULONG_PTR information = 0;
     LONG seq;
 
+    InterlockedIncrement(&g_activeRecords);
+    objectName = copy_object_name_utf8(objectAttributes);
     status = g_realNtCreateFile(
         fileHandle,desiredAccess,objectAttributes,ioStatus,allocationSize,
         fileAttributes,shareAccess,createDisposition,createOptions,
@@ -158,6 +161,7 @@ static LONG NTAPI HookNtCreateFile(
     LeaveCriticalSection(&g_logLock);
 
     if (objectName) HeapFree(GetProcessHeap(),0,objectName);
+    InterlockedDecrement(&g_activeRecords);
     return status;
 }
 
@@ -562,6 +566,15 @@ static BOOL WINAPI HookDeviceIoControl(
     ULONGLONG timestampFiletime;
     LONG seq;
 
+    InterlockedIncrement(&g_activeRecords);
+#if defined(LECS65_TRACE_TESTING)
+    if (overlapped && test_environment_enabled(L"LECS65_TEST_EXIT_DURING_HOOK")) {
+        if (test_environment_enabled(L"LECS65_TEST_HOLD_TRACE_LOCK"))
+            EnterCriticalSection(&g_logLock);
+        SetEvent(overlapped->hEvent);
+        Sleep(INFINITE);
+    }
+#endif
     inCopy = safe_copy(inBuffer,inSize,&inCopied);
     timestampFiletime = get_utc_filetime();
     QueryPerformanceCounter(&start);
@@ -627,6 +640,7 @@ static BOOL WINAPI HookDeviceIoControl(
 
     if (inCopy) HeapFree(GetProcessHeap(),0,inCopy);
     if (outCopy) HeapFree(GetProcessHeap(),0,outCopy);
+    InterlockedDecrement(&g_activeRecords);
     SetLastError(error);
     return result;
 }
@@ -663,6 +677,7 @@ static LONG NTAPI HookNtDeviceIoControlFile(
             inBuffer,inSize,outBuffer,outSize);
     }
 
+    InterlockedIncrement(&g_activeRecords);
     inCopy = safe_copy(inBuffer,inSize,&inCopied);
 
     timestampFiletime = get_utc_filetime();
@@ -719,6 +734,7 @@ static LONG NTAPI HookNtDeviceIoControlFile(
 
     if (inCopy) HeapFree(GetProcessHeap(),0,inCopy);
     if (outCopy) HeapFree(GetProcessHeap(),0,outCopy);
+    InterlockedDecrement(&g_activeRecords);
 
     return status;
 }
@@ -730,11 +746,13 @@ static HANDLE WINAPI HookCreateFileW(
     HANDLE result;
     DWORD error;
     char* utf8;
+    InterlockedIncrement(&g_activeRecords);
     result = g_realCreateFileW(path,access,share,sa,creation,flags,templateFile);
     error = GetLastError();
     utf8 = wide_to_utf8(path);
     log_create("CreateFileW",utf8 ? utf8 : "",result,access,share,creation,flags,error);
     if (utf8) HeapFree(GetProcessHeap(),0,utf8);
+    InterlockedDecrement(&g_activeRecords);
     SetLastError(error);
     return result;
 }
@@ -745,9 +763,11 @@ static HANDLE WINAPI HookCreateFileA(
 {
     HANDLE result;
     DWORD error;
+    InterlockedIncrement(&g_activeRecords);
     result = g_realCreateFileA(path,access,share,sa,creation,flags,templateFile);
     error = GetLastError();
     log_create("CreateFileA",path ? path : "",result,access,share,creation,flags,error);
+    InterlockedDecrement(&g_activeRecords);
     SetLastError(error);
     return result;
 }
@@ -756,9 +776,11 @@ static BOOL WINAPI HookCloseHandle(HANDLE handle)
 {
     BOOL result;
     DWORD error;
+    InterlockedIncrement(&g_activeRecords);
     result = g_realCloseHandle(handle);
     error = GetLastError();
     log_close(handle,result,error);
+    InterlockedDecrement(&g_activeRecords);
     SetLastError(error);
     return result;
 }
@@ -855,8 +877,6 @@ __declspec(dllexport) DWORD WINAPI InitializeXStreamTrace(LPVOID unused)
 
 BOOL WINAPI DllMain(HINSTANCE instance,DWORD reason,LPVOID reserved)
 {
-    UNREFERENCED_PARAMETER(reserved);
-
     if (reason == DLL_PROCESS_ATTACH) {
         /*
          * Keep DllMain loader-lock safe. The launcher explicitly invokes
@@ -867,9 +887,15 @@ BOOL WINAPI DllMain(HINSTANCE instance,DWORD reason,LPVOID reserved)
         DisableThreadLibraryCalls(instance);
     }
     else if (reason == DLL_PROCESS_DETACH) {
-        if (g_initialized != 0) {
-            if (g_log != INVALID_HANDLE_VALUE) {
-                EnterCriticalSection(&g_logLock);
+        /*
+         * ExitProcess may already have killed the trace lock owner or a
+         * thread inside a hooked call. Preserve a partial trace in either
+         * case. The parent flushes the file after observing process exit.
+         */
+        if (g_log != INVALID_HANDLE_VALUE && TryEnterCriticalSection(&g_logLock)) {
+            BOOL quiesced = InterlockedCompareExchange(&g_activeRecords,0,0) == 0;
+
+            if (quiesced) {
 #if defined(LECS65_TRACE_TESTING)
                 if (test_environment_enabled(L"LECS65_TEST_HOOK_FLUSH_FAILURE"))
                     InterlockedExchange(&g_writeFailed,1);
@@ -879,16 +905,16 @@ BOOL WINAPI DllMain(HINSTANCE instance,DWORD reason,LPVOID reserved)
                 write_text(",\"write_failed\":");
                 write_text(g_writeFailed ? "true" : "false");
                 write_text("}\r\n");
-                LeaveCriticalSection(&g_logLock);
-                if (!FlushFileBuffers(g_log))
-                    InterlockedExchange(&g_writeFailed,1);
-                if (g_realCloseHandle) g_realCloseHandle(g_log);
-                g_log = INVALID_HANDLE_VALUE;
+                if (reserved == NULL) {
+                    g_realCloseHandle(g_log);
+                    g_log = INVALID_HANDLE_VALUE;
+                }
             }
-            DeleteCriticalSection(&g_logLock);
-            if (g_deviceIoControlTls != TLS_OUT_OF_INDEXES) {
-                TlsFree(g_deviceIoControlTls);
-                g_deviceIoControlTls = TLS_OUT_OF_INDEXES;
+            LeaveCriticalSection(&g_logLock);
+            if (quiesced && reserved == NULL) {
+                DeleteCriticalSection(&g_logLock);
+                if (g_deviceIoControlTls != TLS_OUT_OF_INDEXES)
+                    TlsFree(g_deviceIoControlTls);
             }
         }
     }

@@ -5,6 +5,7 @@ param(
     [switch]$BuildLecwatch,
     [switch]$PnpStatusDiagnostics,
     [switch]$WdmV3MamDma,
+    [switch]$WdmV3MttDma,
     [switch]$FirstMamExperimentOnly,
     [ValidateRange(0, 1000000)]
     [int]$MamLaunchLimit = 0,
@@ -12,6 +13,10 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+if ($WdmV3MttDma -and (-not $WdmV3MamDma -or $FirstMamExperimentOnly -or $MamLaunchLimit -le 0)) {
+    throw "WdmV3MttDma requires WdmV3MamDma and a positive shared MamLaunchLimit, without FirstMamExperimentOnly."
+}
 
 if ($FirstMamExperimentOnly -and -not $WdmV3MamDma) {
     throw "FirstMamExperimentOnly requires WdmV3MamDma."
@@ -58,6 +63,7 @@ $target = if ($Rebuild) { 'Rebuild' } else { 'Build' }
     "/p:Platform=x64" `
     ("/p:LecPnpStatusDiagnostics={0}" -f $PnpStatusDiagnostics.IsPresent.ToString().ToLowerInvariant()) `
     ("/p:LecWdmV3MamDma={0}" -f $WdmV3MamDma.IsPresent.ToString().ToLowerInvariant()) `
+    ("/p:LecWdmV3MttDma={0}" -f $WdmV3MttDma.IsPresent.ToString().ToLowerInvariant()) `
     ("/p:LecFirstMamExperimentOnly={0}" -f $FirstMamExperimentOnly.IsPresent.ToString().ToLowerInvariant()) `
     ("/p:LecMamLaunchLimit={0}" -f $MamLaunchLimit) `
     /nologo

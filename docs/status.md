@@ -1,5 +1,576 @@
 # Current project status
 
+## Development direction correction (2026-11-29)
+
+The owner reports relay switching on every acquisition with Batch 37,
+in addition to the earlier channel-control and suspect-waveform
+regressions. Stop further live Batch 37 tests. The cause of relay
+switching is not established; successful DMA return values are not
+functional acceptance.
+
+The development objective is to improve the functional September
+prototype, not replace its working oscilloscope behavior. The historical
+commit `769e9cb19768be19097de27deb2794d5eba4ebf9` is accessible and its
+README explicitly records correct-looking amplitude/frequency, timebase,
+vertical scale, coupling, bandwidth, trigger changes and two-channel
+10-GS/s operation in the normal-operation regression. A later historical
+revision `0f7a122` documents AP015 recognition, hotplug and jaw state,
+but also distinguishes the subsequent error-status patch from the last
+fully tested XStream baseline. Identify the exact last known-good
+driver tree and its original test evidence before choosing the base.
+The current branch is 947 commits ahead of the September reference
+according to the repository comparison; core acquisition and IOCTL
+sources have changed and numerous DMA/lifetime modules were added.
+
+Preserve this branch and all private evidence. Further development must
+start with an offline baseline-versus-current source and behavior
+comparison, explicitly separating necessary memory/DMA ownership fixes
+from changes to already working protocol, interrupt and acquisition
+behavior. Carry only reviewed necessary changes into a separate
+baseline-derived development branch. Do not restore unsafe CPU-PFN DMA,
+weaken quarantine, modify licensing, or install/run the historical
+binary without separate review and authorization. A working historical
+prototype is a functional reference, not a safety certification.
+Acceptance is measured by preservation of normal channel settings,
+trigger, waveform fidelity, acquisition rate, relay behavior, and
+AP015/ProBus operation, not by dry-test counts alone. No additional live
+attempt or DMA-budget increase is authorized.
+
+
+## XStream acquisition restoration
+
+
+- On 2026-11-29 the owner reported an XStream fatal initialization dialog:
+  `CAAcqDescBuilder::Init`, `FAILED to Initialize Memory! NumSeg: 40`,
+  description `Timebase Descriptor`. The owner subsequently supplied an
+  offline x86 CDB analysis of the 863,749-byte minidump written at 14:42:24.
+  Process uptime was 80 seconds. The exception was `0x80004005` raised via
+  KERNELBASE, with eventlogsvr frames and COM/RPC dispatch on the recorded
+  exception stack. Unwind information and vendor symbols were unavailable.
+  The dump does not identify the original failed acquisition operation.
+  Hardware-access and acquisition-manager worker threads were present.
+  A second passive snapshot found no XStream process, approximately 3.62 GiB
+  free physical memory and 10.90 GiB free system virtual memory; this is
+  not a measurement of the failed process's address space at failure.
+  The relevant system, HWError and HWInfo .mauiLog files were identified
+  but not decoded by the initial .log/.txt search. Another dump exists
+  from 13:52:22; its cause is unknown. The current run's IOCTL sequence
+  is still unverified.
+  The owner supplied a passive Windows snapshot: full boot at 13:49:12
+  local time (BootType 0), latest wake at 13:37:06 before that boot,
+  unchanged `oem109.inf` / version / SYS hash, running service and PCI
+  device OK, automatic standby timeout zero, Verifier flags zero and
+  test-signing enabled. The screenshot is timestamped 14:42:24.
+  The snapshot found no XStream process at its sampling time; its exact
+  relationship to the failed launch is unknown. Live PCI decode, BAR
+  contents, MAM admission and DMA completion remain unverified.
+- The identical fatal summary was previously traced to a rejected MAM
+  request in trace 230317 and to a rejected MTT request after successful
+  MAM in trace 235712. The error disappeared in trace 000706 when the
+  then-current MTT path was enabled. See [historical runtime evidence](runtime-trace.md#trace-230317-caacqdescbuilder-reaches-the-gated-cfdc2138-path).
+  Source review confirms that `LecExecuteLegacyMttTransferLocked` returns
+  `STATUS_NOT_SUPPORTED` with unsafe PFN DMA disabled; the family-1
+  opcode 0x50/0x51 dispatcher encodes that result in the eight-byte local
+  response (protocol status 8). Inspect protocol response status, not
+  merely the outer IOCTL completion, when qualifying the next startup.
+  The owner subsequently extracted MAUI log strings including
+  `S65 TimeRecord Iterator: Data Transfer Failed!`, arm/stop failures
+  and two 21,504-byte transfer failures. The extraction lacks per-record
+  timestamps and status codes; it does not identify MAM admission versus
+  MTT rejection for the latest run.
+- A source-only opt-in WDM-v3 MTT implementation now routes the historical
+  1,024-byte / 0x80 helper shape through the existing Windows logical SG
+  mapping, transaction stage, interrupt completion and quarantine paths.
+  It shares the existing cumulative MAM GO budget, requires a positive
+  bound, rejects other MTT shapes, and is default-off. The build-only
+  switch is `-WdmV3MttDma`; initial compilation used the standalone
+  build script. The owner compiled Release x64 on commit `f9da0187` with MAM,
+  MTT, PnP diagnostics and a shared limit of one: zero warnings and zero
+  errors. Source contracts initially passed 78/79; the failed global
+  call-count check had not included the additional MTT ownership path.
+  Its expected counts were corrected while keeping the path-specific
+  MTT contracts. The owner verified commit `8c01829a`: source contracts
+  79/79, opcode-0x03 tests 25/25 and Release x64 with both DMA modes and
+  limit one built with zero errors and warnings. The package workflow now
+  supports an explicit MTT switch, checks the binary marker in both
+  configurations and staged SYS, and records consistent MTT mode in the
+  manifest. Package workflow compatibility passed 37/37 on PowerShell 5.1
+  at commit `5fe3c025`. The unsigned package build stopped before rebuilding
+  because two untracked local files made the worktree dirty. No package was
+  created by that attempt. Preserve the files outside the worktree and retry.
+  The owner preserved the untracked files outside the repository and
+  completed offline package creation on workflow commit `0ab4bceb`.
+  The reviewed driver commit was `5fe3c025`, driver tree
+  `2182f535db24c5cee4677b54f034864d26c8dd9b`, include tree
+  `eb1420b7c97a5e9d827aee59dadd8b0d6dbf3add`. Both x64 builds had
+  zero warnings and errors; the dry suite passed, including 79/79
+  source contracts, 25/25 opcode-03 cases, and 42/42 synthetic trace
+  tests. DMA stress passed 5,000 plus 50,000 iterations; INTEN stress
+  completed 1,000 plus 10,000 iterations. The trace-hook test compiler
+  emitted C4152 warnings (not driver warnings). Both SYS/PDB pairs
+  matched; INF validation and catalog signability succeeded.
+  `Batch34-UnsignedCandidate-01`, version `0.2026.1129.1`, is
+  `UnsignedValidationOnly`, manifest SHA-256
+  `8202A8BEF7A34FF078E056D2700416D20569C2BDD312E3210C14639D39A7FE0A`.
+  The candidate has both DMA modes enabled and a shared limit of two,
+  for offline preparation only; any later live use requires separate
+  authorization.
+- The owner authorized offline signing of Batch34-UnsignedCandidate-01.
+  Batch34-SignedCandidate-01 passed INF validation, SYS/CAT Authenticode,
+  catalog membership and SYS/PDB identity checks. The Microsoft kernel
+  signing policy rejected the local test certificate as expected.
+  Signed manifest SHA-256:
+  `F5B2262107288ABE35577E2EDD73CBA7341521E5A2CC3E7E24B7AA8C462D05D9`.
+  Signed SYS SHA-256:
+  `B28F73B1C4BA18491559A2EB00AB925AC15AD1DAB2C990F595DDFF5280F77262`.
+  INF: `788AD0ADEE1D9A57BCE16668175843A8675A8D547623531311C28FCB7D51E5C8`;
+  CAT: `AF71D790C07400354F9EB188C240536B607A45A904869F4479775D25E811AC8E`;
+  PDB: `212FE9C1F124F8A9A85B35AC4261B60F6818081DA5515587B5C3F579CEF5E6FE`.
+  The signer reported 855 functional tests and 66,000 stress iterations
+  in the existing manifest contract. No rebuild or installation occurred.
+  The owner subsequently confirmed physical isolation of the productive
+  x86 disk and authorized one installation of version 0.2026.1129.1 and
+  one GUI startup with at most two shared MAM/MTT admissions. The launcher
+  retains its ordinary one-admission requirement and adds an explicit
+  GUI-only exception pinned to the signed Batch 34 manifest and SYS above.
+  Source contracts passed 80/80 on launcher commit `2f707abe`. The
+  single authorized installation finished successfully at
+  2026-11-29T16:44:13.7746459Z: one capture, one PnPUtil installation,
+  zero restart, no-launch or XStream invocations. Windows published
+  `oem110.inf`, bound version `0.2026.1129.1` to the stable PCI
+  instance, reported device OK/problem 0 and running service; the
+  System32 driver file SHA-256 matched the signed candidate above.
+  Evidence remains in private `Batch34-InstallWithCapture-01`.
+  The subsequent read-only preflight passed: boot 13:49:12 local,
+  last recorded wake 13:37:06 (before boot), BDF 5:1.0, PCI Command
+  0x0006, status 0x0208, INTx enabled, IRQ line/allocation 19, pin 1.
+  Live BAR0/1/2 (0xF7CBFE00, 0xF7CC0000, 0xF7CBFC00) match the
+  Windows resource starts. FVER=2, ACQFVER=3 and ONEWIRE=2 (BUSY
+  clear, DATA set) were returned as four-byte replies. The current
+  PCI decode and bounded register health checks passed. The FDO
+  admission count and actual Batch 34 DMA completion were then unmeasured.
+  Private evidence: `Batch34-HardwarePreflight-01`.
+- Batch 34 captured GUI attempt B34-XSTREAM-GUI-01 began at
+  2026-11-29T17:05:42.2194035Z; passive preflight and kernel capture
+  readiness passed. The owner reported failure when triggering started
+  (whether automatic or operator initiated is not yet established).
+  Screenshot at 18:06:13 local shows `CAAcqDescBuilder::Init`,
+  `FAILED to Initialize Memory! NumSeg: 40`, now described as
+  `Segment Descriptor` rather than the earlier `Timebase Descriptor`.
+  XStream wrote LecMiniDump145.dmp (924,430 bytes). The owner supplied
+  matching native and kernel summaries from the private capture.
+  At 17:06:12.815 UTC admission 1 completed a 3,072-byte MAM transfer
+  (token 1, one segment, two descriptors), native seq 4017 SUCCESS with
+  four returned bytes. At 17:06:12.816 UTC admission 2 completed a
+  1,024-byte MTT transfer (token 2, one segment, three descriptors);
+  native seq 4019 family 1 opcode 0x51 returned 14 bytes, protocol 0.
+  Both transactions reported completed=1, released=1, quarantined=0,
+  status 0. Six subsequent MAM attempts (seq 4022, 4023, 4026, 4027,
+  4065, 4066) were denied by the shared limit, returning
+  STATUS_DEVICE_BUSY (0x80000011) with zero returned bytes. Four
+  requested 21,504 bytes and two requested 3,072 bytes. Each reported
+  completed=0, released=1, quarantined=0. The explicit limit-denial
+  trace and status establish the rejection despite launchDenied=0
+  in the transaction summary. This is strong evidence for the
+  immediate Segment Descriptor initialization blocker, not proof that
+  later stages are functional. No opcode-03 calls appear in the supplied
+  native summary, so the short transport fix remains live-unverified.
+  The native capture has 4,991 records, no footer, UNKNOWN_TERMINATION,
+  SHA-256 1C30C9B398286876C1F290DD6E9405F8DA0A4CF61701849ED72269209D8B3497.
+  PID 12308 exited with code 0 at 17:06:51.669 UTC without a launcher
+  termination request; the parent flushed the trace. The final outer
+  launcher/collector result was not supplied. No retry or waveform is
+  reported. The single startup authorization is consumed.
+  Next qualification should exercise the larger MAM transfers and
+  repeated MAM/MTT retirement under a separately reviewed finite budget.
+  Batch35-UnsignedCandidate-01 was successfully built offline at
+  workflow commit `baebffdb`, with the same reviewed driver/include
+  trees as Batch 34, both WDM modes enabled and shared limit 16.
+  Version: `0.2026.1129.2`; manifest SHA-256:
+  `EB4202AE141E14BF31CFD92A1CD91FC7A0CA817BF381101C705B0A2548D6334D`.
+  Debug and Release x64 built with zero warnings/errors; the full
+  dry regression passed (80/80 source contracts, 25/25 opcode-03,
+  42/42 trace tests, 55,000 DMA stress iterations and 11,000 INTEN
+  iterations). Existing trace-hook C4152 warnings remain. SYS/PDB
+  identity, INF validation and catalog signability passed. Package
+  state was UnsignedValidationOnly. The owner subsequently authorized
+  signing and successfully promoted Batch35-SignedCandidate-01 without
+  rebuilding. The signer reported 856 functional tests and 66,000
+  stress iterations. INF validation, SYS/CAT Authenticode, catalog
+  membership and SYS/PDB identity passed. Microsoft kernel policy
+  rejected the local test certificate as expected. Signatures are not
+  timestamped. Signed manifest SHA-256:
+  `072149E07D35065406AEFB50C3FBF1268AAB7E3C935206CE4D2A56ED123227DC`.
+  Signed artifact SHA-256:
+  INF `19FEA2848C124140CFF4F0B98E881DCE7F33952A6E347D376BB9CFDA7AD54919`;
+  CAT `8FADB725F53511B12C13545B6023244E27158D1254993BFE62A8679EB2D6B54B`;
+  SYS `A2D69BB5A61CB4A7CF5462A0E380AECDE90F689815708BA14E6701AC43F8CF10`;
+  PDB `8122F6D940CC5455EB716D995A6C7A9D8BA7372CEFC7910C1E41BB7378B58C95`.
+  Release PDB RSDS GUID 57A97B24-EFA8-4155-970F-729A3DD576FB, age 1.
+  The owner confirmed the productive x86 disk remains physically
+  disconnected and authorized one installation of the exact signed
+  Batch 35 candidate and one captured GUI startup with at most 16
+  shared MAM/MTT admissions. The consumed Batch 34 GUI exception has
+  been replaced by the exact signed Batch 35 manifest/SYS pins and
+  authorization ID B35-XSTREAM-GUI-01. The ordinary one-admission
+  requirement remains unchanged. Local source contracts passed 80/80
+  at launcher commit `8ac48093`. The authorized installation completed
+  at 2026-11-29T17:33:41.3564440Z with one capture, one installation,
+  zero PnP restart, no-launch and XStream invocations. Windows bound
+  `oem111.inf`, version `0.2026.1129.2`, to the stable PCI instance;
+  device OK/problem 0, service running and System32 SYS hash matched
+  the signed candidate. Evidence: private `Batch35-InstallWithCapture-01`.
+  The repeated console transcript represents the same single installation.
+  Batch 35 read-only hardware preflight passed on the same boot
+  (13:49:12 local; last recorded wake 13:37:06). BDF 5:1.0, PCI
+  Command 0x0006, status 0x0208, BAR0/1/2 0xF7CBFE00/0xF7CC0000/
+  0xF7CBFC00 match allocated resources; IRQ 19, pin 1, INTx enabled.
+  Four-byte register replies: FVER=2, ACQFVER=3, ONEWIRE=2 (BUSY
+  clear). Private evidence: Batch35-HardwarePreflight-01.
+- Batch 35's one authorized GUI attempt began at
+  2026-11-29T17:56:52.4792029Z. Passive preflight and capture readiness
+  passed. At 18:00:43.777–18:00:43.830 UTC all 16 shared admissions
+  completed with status 0, completed=1, released=1, quarantined=0:
+  two 3,072-byte MAM, twelve 21,504-byte MAM and two 1,024-byte MTT.
+  The MTT protocol response was 0 on both opcode-0x51 calls.
+  The larger MAM requests used five to seven SG segments and seven
+  to eight descriptors, including repeated registrations/tokens and
+  different device-logical mappings. Tokens 1, 2, 4, 5, 6, 8, 9 and 10
+  each completed twice. Two further 3,072-byte MAM requests were
+  denied at limit 16 (STATUS_DEVICE_BUSY, completed=0, released=1,
+  quarantined=0), despite the known misleading launchDenied=0 field.
+  At 19:00:44 local XStream displayed the same Segment Descriptor
+  CAAcqDescBuilder::Init / FAILED to Initialize Memory! NumSeg: 40
+  error and wrote LecMiniDump146.dmp. The explicit finite-budget
+  denial is again the observed blocker; waveform data correctness
+  and full initialization are not proven. Native capture classification
+  was UNKNOWN_TERMINATION, GUI runner exit 1, outer collector PASS.
+  No complete native trace summary has yet been provided.
+  The owner reported a prolonged wait after XStream exit. The outer
+  launcher waits for Complete-CaptureJob even after GUI runner
+  failure, with a configured 420-second capture duration; that
+  explains a plausible remaining fixed capture interval, not a
+  demonstrated kernel hang. Inspect existing result timestamps
+  before attributing the delay. One GUI authorization consumed.
+  No further live attempts, reboot or deliberate Single authorized.
+  Batch36-UnsignedCandidate-01 was built successfully offline at
+  workflow commit `f84e9ef8`, with unchanged reviewed driver/include
+  trees, both WDM DMA modes enabled, FirstMamExperimentOnly=false,
+  shared limit 2048 and DriverVer `0.2026.1129.3`.
+  Debug and Release x64 built with zero driver warnings/errors.
+  Dry regression passed: source contracts 80/80, opcode-03 25/25,
+  native trace 42/42, DMA stress 55,000 and INTEN stress 11,000.
+  Existing trace-hook C4152 warnings remain. SYS/PDB identity,
+  INF validation and catalog generation passed.
+  UnsignedValidationOnly manifest SHA-256:
+  `CD09155A555B2D566E264E5F4B5DFA128602BBB03487E3BC6E952ED8A72374EE`.
+  The finite budget was chosen from the historical prototype's
+  1,261 MAM and 114 MTT requests, not from proven current startup
+  requirements. The owner subsequently authorized offline signing;
+  Batch36-SignedCandidate-01 passed frozen source validation, INF
+  validation, SYS/CAT Authenticode, catalog membership and SYS/PDB
+  identity. The signer reported 856 functional tests and 66,000
+  stress iterations. Microsoft kernel policy rejected the local
+  test certificate as expected; signatures are not timestamped.
+  Signed manifest SHA-256:
+  `8CBFF6FA76D0972BC96DE88843BE39A3646CF48F87D13BAC79BFEFD84D911E9F`.
+  Signed artifact SHA-256:
+  INF `68B2C5A0329FAA23A041F083E8D748E1A2B351DF3C2E916F4DEF106E2D851472`;
+  CAT `49AC1F89CA687DC0625D83475BBF1DCAD89AC93C529A4639E3077A07BA3A729A`;
+  SYS `D60892A56826EF7B3AD5D0EC87A32AD26E8B950A6DDC25288112C17BE61B5717`;
+  PDB `A09CA1D58A8B1F795D84E380637C993D29D2B22C1E70231725EE141491B28494`.
+  Release PDB RSDS GUID E3E33ABD-E6A2-4085-9A1F-B0C0CE3F8E71, age 1.
+  The owner confirmed physical isolation of the productive x86 disk
+  and authorized one installation of the signed Batch 36 package and
+  one captured GUI startup with a shared limit of 2048 admissions.
+  The consumed Batch 35 GUI exception was replaced by the exact
+  signed Batch 36 manifest/SYS pins and B36-XSTREAM-GUI-01 authorization.
+  The ordinary one-admission requirement remains unchanged.
+  Local source contracts passed 80/80 at launcher commit `5262e9b5`.
+  The authorized installation completed at 2026-11-29T18:44:28.3273374Z
+  with one capture, one installation, zero PnP restart, no-launch
+  and XStream invocations. Windows bound `oem112.inf`, version
+  `0.2026.1129.3`, to the stable PCI instance; device OK/problem 0,
+  service running and System32 SYS SHA-256 matched the signed candidate.
+  Private evidence: Batch36-InstallWithCapture-01.
+  Batch 36 read-only hardware preflight passed on the same boot
+  (13:49:12 local; last recorded wake 13:37:06). BDF 5:1.0,
+  PCI Command 0x0006, status 0x0208, BAR0/1/2
+  0xF7CBFE00/0xF7CC0000/0xF7CBFC00 match allocated memory resources.
+  IRQ line/allocation 19, pin 1, INTx enabled. Four-byte replies:
+  FVER=2, ACQFVER=3, ONEWIRE=2 (BUSY clear).
+  Private evidence: Batch36-HardwarePreflight-01.
+- Batch 36's authorized captured GUI startup began at
+  2026-11-29T18:54:23.8402861Z. Passive preflight and capture readiness
+  passed. The owner reports one Single acquisition with suspect data,
+  followed by a fatal error upon switching to Auto trigger. The
+  screenshot shows the C1 trace, 2 V/div, 50 ns/div, 2.50 kS,
+  5.0 GS/s, with a pulse train followed by a noise-like region.
+  Signal integrity and sample validity are not established; the
+  input stimulus is not documented. At 19:56:16 local the fatal
+  CAAcqDescBuilder::Init / FAILED to Initialize Memory! NumSeg: 40
+  dialog specified Timebase Descriptor, not the earlier Segment
+  Descriptor, and reported LecMiniDump147.dmp. Native capture
+  classification UNKNOWN_TERMINATION was confirmed. Target PID 11996
+  exited at 18:56:32.871 UTC with exit code 0 before the deadline,
+  without launcher termination. Parent flush succeeded, footer absent,
+  valid prefix 16,894 records, trace SHA-256
+  `9BB6BAC357979F6C9BF0567FD0F9D38AC55FF4E31019E167FC7F5ED92BC3B18B`.
+  The GUI runner completed FAIL at 18:56:38.3903761 UTC.
+  Kernel summary: 2,055 WDM-v3 transactions, 2,048 successful
+  (1,791 MAM, 257 MTT), all successful entries completed=1,
+  released=1, quarantined=0, status=0. Seven further transactions
+  were denied by the exhausted shared admission budget, all
+  completed=0, released=1, quarantined=0, STATUS_DEVICE_BUSY.
+  Admission 2048 and the first denied MTT (1,024 bytes) occurred
+  at 18:56:15.749 UTC, immediately before the fatal dialog.
+  Six further MAM denials (four 21,504-byte, two 3,072-byte)
+  occurred at 18:56:30.472–18:56:30.510 UTC.
+  No quarantine or DMA timeout is evident in the supplied summary.
+  The corrected kernel histogram confirms 1,524 MAM transfers of
+  21,504 bytes, 267 MAM transfers of 3,072 bytes and 257 MTT transfers
+  of 1,024 bytes. Native summary independently reports 1,791 successful
+  CFDC2138 calls, six STATUS_DEVICE_BUSY CFDC2138 calls, and 258
+  family-1 opcode-0x51 calls with NTSTATUS success; protocol results
+  must be distinguished from transport NTSTATUS. No transfer size
+  should be inferred from firstBytes. The reported native summary
+  contains no waveform observer or sample-content validation. The reported waveform anomaly remains
+  unresolved and must not be attributed to the budget alone.
+  The process inventory showed no XStream, trace launcher or DebugView
+  process remaining; outer result.json was not present in the supplied
+  output. The fixed capture interval is a plausible explanation for
+  the prolonged PowerShell wait, but the final collector metadata is
+  still required. The follow-up summary explicitly reported
+  capture-worker.result.json missing; subsequent inventory established
+  that result.json, launcher.exception.txt and all capture-child logs
+  were zero bytes. The live stdout was 10,910,418 bytes and raw
+  kernel log 10,785,294 bytes; DebugView stderr reported the 420-second
+  limit and "Capture stopped" at 20:01:25 local, exactly 420 seconds
+  after start. capture-process.txt contained only the initial PID,
+  executable and start timestamp. No recorded OS exit or native
+  supervision completion is available. The failure precedes completed
+  native-process metadata/log publication; exact blocking location
+  is unproven, not a demonstrated kernel hang.
+  Native runner change `9167e350` uses one persistent live writer
+  per stream instead of opening a file for every output line, adds
+  timestamped wait/job-close/drain/snapshot/dispose stage markers,
+  records live write failures and avoids unconditional snapshot-lock
+  waits following drain timeout. Existing process-tree, timeout and
+  worker-sidecar checks remain. The hardware-free high-volume test
+  `tests/dry/test-capture-high-volume.ps1` uses the actual worker
+  functions and verifies 150,000 synthetic lines, stderr, final logs
+  and stage metadata. The owner executed the high-volume test
+  successfully under Windows PowerShell 5.1 at commit `72fa6176`.
+  Exact output validation passed for 150,000 lines / 15,750,000 bytes
+  and stderr. Native process wait took approximately 1.29 seconds;
+  worker completion followed the wait return by approximately 220 ms.
+  Exit code 0, no timeout or drain timeout, job assigned, process
+  tree closed; all six required finalization stage markers present.
+  Worker COMPLETED at 2026-11-29T19:18:16.7104636Z.
+  Existing launcher mock regression and real DebugView qualification
+  remain pending; this synthetic PASS does not prove the original
+  live finalization failure is fixed.
+  The native runner hash changes; do not reuse old runner pins
+  for subsequent hardware preflight or live experiments.
+- Batch37-UnsignedCandidate-01 built successfully offline at workflow
+  commit `01b365978d79b97fc6d91b03154b1c98abc640fe`. The reviewed
+  driver/include trees are unchanged; both WDM DMA modes enabled,
+  FirstMamExperimentOnly=false, shared finite admission limit 100000,
+  DriverVer `11/29/2026,0.2026.1129.4`. Debug/Release x64 built
+  with zero driver warnings/errors. Dry regression passed: 80/80
+  source contracts, 25/25 opcode-03, 42/42 native trace, 55,000 DMA
+  and 11,000 INTEN stress iterations. Existing tracer C4152 warnings
+  remain. SYS/PDB identity, INF validation and catalog generation
+  passed. Release PDB RSDS GUID CBB394A7-D73B-4055-A457-6222C9CA3800,
+  age 1. UnsignedValidationOnly manifest SHA-256:
+  `19319A62A15E284A98CCE54346B02522882C142F75AAB7CC92393EDB550A3ABE`.
+  The larger finite budget is intended for controlled qualification,
+  not a production safety claim. Offline signing subsequently passed:
+  frozen source validation, INF, SYS/CAT Authenticode, catalog
+  membership and matching SYS/PDB. The signer confirmed 856 functional
+  tests and 66,000 stress iterations. Expected Microsoft kernel-policy
+  rejection of the local test certificate; signatures not timestamped.
+  Signed manifest SHA-256:
+  `A2F094A246D014231DEF896E7BB6F67FA3314E928AD0EEEB35C3189A593E4D89`.
+  Signed artifacts SHA-256:
+  INF `D3BF7CF1487A53DF5F2673A98B86ED35A67E4D569BA204BB71810990D4AC7574`;
+  CAT `36033BCC6100BBA216FE3F66FE23601E98C637DBFB3B442DB7B26DC0CFA40B9F`;
+  SYS `E674683582D202D2362AC28F5B79400A95FEE449EA98FCD4EC07958B6A0ADB76`;
+  PDB `2ACCF94263C73E16E065D409C73D22BDC4553FE2BD5FF0FB3B67947259C383D8`.
+  Private package: Batch37-SignedCandidate-01.
+  The owner responded "los" to the explicitly enumerated Batch 37
+  scope; interpreted as approval for one installation and one
+  captured GUI session including Single and Auto trigger testing.
+  Productive x86 disk must remain physically disconnected; reconfirm
+  this condition at execution. No retry, reboot or unrelated live
+  action is authorized. The consumed Batch 36 exception was replaced
+  by the exact Batch 37 signed manifest and SYS pins, finite shared
+  100000-admission limit and B37-XSTREAM-GUI-01. The ordinary
+  one-admission rule remains unchanged. Source contracts passed 80/80
+  at launcher commit `6246df8b`. One installation and one capture
+  completed PASS at 2026-11-29T20:13:20.6824898Z, with no PnP restart,
+  no-launch or XStream invocations. Windows bound `oem113.inf`,
+  version `0.2026.1129.4`, to the stable PCI instance; status OK,
+  problem 0, service Running, installed SYS SHA-256 matching the
+  signed candidate. Revised native runner completed the real
+  180-second DebugView installation capture successfully. This
+  establishes installation-capture finalization, not yet high-volume
+  live XStream capture finalization. Evidence Batch37-InstallWithCapture-01.
+  Batch 37 read-only hardware preflight passed on the same boot
+  (13:49:12 local; last recorded wake 13:37:06). BDF 5:1.0,
+  PCI Command 0x0006, status 0x0208, BAR0/1/2
+  0xF7CBFE00/0xF7CC0000/0xF7CBFC00 match allocated resources.
+  IRQ line/allocation 19, pin 1, INTx enabled. Four-byte replies:
+  FVER=2, ACQFVER=3, ONEWIRE=2 (BUSY clear).
+  Evidence: Batch37-HardwarePreflight-01.
+  The owner started the authorized Batch 37 GUI session. Screenshot
+  at 21:20:41 local shows C1 AC1M, 10 V/div, zero offset,
+  5 us/div, 500 samples, 10 MS/s and Stop trigger mode, with
+  large positive/negative excursions. Owner reports channel settings
+  cannot be changed. No input stimulus, reproducible setting change,
+  GUI responsiveness measurement or completed capture summary has
+  yet been supplied. The waveform display alone does not establish
+  valid acquisition or full initialization. Determine whether the
+  failure is UI dispatch, a blocked request, protocol-level rejection,
+  budget exhaustion or another cause from existing trace metadata.
+  Treat the one GUI authorization as consumed; no retry authorized.
+  Batch 37 kernel summary subsequently reported 22,627 successful
+  WDM-v3 DMA transactions, all completed=1, released=1,
+  quarantined=0, status=0. MAM: 16,740 x 21,504 bytes,
+  2,824 x 3,072 bytes, 120 x 167,936 bytes, 64 x 1,024 bytes,
+  39 x 33,792 bytes; MTT: 2,840 x 1,024 bytes.
+  Native counts agree (19,787 CFDC2138 and 2,840 family-1
+  opcode-0x51 calls with NTSTATUS success). No recorded DMA
+  failure or budget denial; last admission 22627/100000 at
+  20:20:38.373 UTC. Transport success is not firmware response
+  success or sample-content validation. Channel control failure
+  therefore cannot be attributed to exhaustion of this budget.
+  XStream target exited at 20:22:11.193 UTC, exit code 0, not
+  launcher-terminated, footer absent, parent flush succeeded.
+  Runner FAIL at 20:22:41.5290781 UTC because the offline
+  classifier exceeded its 30-second deadline; classification null.
+  DebugView native wait returned at 20:27:30.6143260 UTC after
+  660 seconds. Job-close, both stream drains, snapshot and disposal
+  completed by 20:27:30.7242581 UTC; no worker result supplied,
+  outer result.json empty and final PowerShell metadata absent in
+  supplied snapshot. Completion may have still been pending at
+  that observation; obtain final file inventory before diagnosing
+  a further hang. Real high-volume finalization and full launcher
+  mock qualification remain open.
+  Final inventory confirms incomplete outer/worker finalization:
+  result.json and capture-child logs zero bytes, worker sidecar absent,
+  live stdout 99,826,017 bytes, raw kernel log 98,704,860 bytes.
+  Native stages reached DisposeCompleted but subsequent PowerShell
+  process metadata is absent. The failure is now localized between
+  native return/disposal and PowerShell result publication; exact
+  cause is unproven. Large in-memory stdout materialization is a
+  candidate, not an established root cause.
+  First packed A5FB response status summary: family 1 opcode 0x42,
+  94-byte requests: 192 status 4, six status 0; other summarized
+  first command statuses zero. This is not sufficient to establish
+  a JTAG bug: legacy FUN_00015C7E intentionally rejects mode 2
+  without hardware access with status 4 and a defined pending
+  response header (see docs/ioctl-map.md, Mode-2 JTAG pending
+  response closed). Follow-up metadata confirms modes 0 and 1
+  each returned status 0 three times; modes 2, 3, 4 and 5
+  each returned status 4 forty-eight times. All 198 requests
+  returned NTSTATUS success. Every observed first-command
+  rejection therefore matches the recovered legacy mode >= 2
+  behavior. No change to the JTAG mode admission rule is warranted.
+  This does not independently validate the subsequent fetch header
+  or data returned by supported modes. Do not enable unsupported
+  JTAG modes or copy undefined legacy pool contents. Family 1 opcode 0x96 (28 bytes)
+  had the slowest observed calls, approximately 62–94 ms.
+  No causal link to failed channel adjustment established.
+  Next: inspect packed command/fetch metadata and distinguish
+  UI nonresponse from rejected settings. Do not increase the DMA
+  budget or change the driver until evidence supports a change.
+  Known input stimulus remains unspecified.
+  Private evidence: Batch36-XStreamGui-01.
+  One startup authorization consumed. No retry or further hardware
+  actions authorized. A longer bounded qualification with a known
+  input signal is the proposed next experiment, rather than
+  additional small budget increments. Current MTT source and
+  package contracts require a positive shared limit; do not remove
+  that contract or alter mapping/timeout/quarantine semantics without
+  explicit review. Collect existing finalization metadata and
+  distinguish protocol status from transport status before live work.
+  No retry, reboot or deliberate Single action is authorized.
+  Preserve all WDM mapping, completion and unknown-active quarantine
+  checks. Full initialization and waveform correctness remain unproven.
+- Synthetic close/termination tests reproduced missing-footer cases and
+  verified the hardened tracer. See the
+  [Batch 33 findings and test](handoffs/batch-33-xstream-com-timeout-causality.md#native-trace-finalization-investigation).
+
+- The earlier 13:52 local-time captured attempt followed a verified cold boot
+  and successful read-only preflight on unchanged
+  `oem109.inf`. The subsequent Single experiment stopped during its only GUI
+  startup, before trigger Stop and C1 could be confirmed. Dallas reads and a
+  130-byte family-2 opcode-`0x03` request succeeded. A fully captured 128-byte
+  variant received six `STATUS_INVALID_DEVICE_REQUEST` responses before the
+  process exited. No operator signal, observed Single press, MAM GO or waveform
+  occurred. The native footer was absent and the kernel collector completed.
+  See the [Single attempt and transport result](handoffs/batch-33-xstream-com-timeout-causality.md#single-attempt-stopped-during-gui-initialization).
+  This capture does not identify the cause of the later owner-reported
+  Timebase Descriptor failure.
+  The shared opcode-0x03 planner now also admits the observed 110-byte
+  command payload with the complete 10-byte companion record (128 bytes
+  total). The existing 112-byte payload remains accepted. Both retain
+  exact record type/signature/output framing, payload-derived send length
+  and the existing 10-second response timeout. Synthetic positive and
+  negative cases were added; no hardware replay or installation occurred.
+
+- The post-resume snapshot before the cold boot found `1570:0005` in PCI configuration
+  space, with Command `0x0000`, Memory Space Enable clear and BAR0–BAR2
+  raw values zero. Windows still reported the prior assigned ranges,
+  D0, and OK/problem code zero. The comparison stopped before any MMIO.
+  The installed `oem109.inf` identity and service remained unchanged.
+  The mismatch establishes a PCI memory-decode problem at snapshot time.
+  Its onset and the cause of configuration loss remain unknown.
+  One authorized cold boot restored Command `0x0006` and BAR assignments.
+  Reading FVER, ACQFVER and ONEWIRE returned `0x2`, `0x3` and `0x0`.
+  The unchanged driver's ordinary XStream GUI then passed Dallas ROM ID
+  and opened its main window in trigger `Stop`. No waveform, MAM request,
+  GO or admission-limit denial was observed. The event enable mask
+  reached `0x02BF` but the historical `85FB/40/01` transition was absent.
+  The GUI exited zero after normal close, with a missing native trace
+  footer. See the [cold-boot result](handoffs/batch-33-xstream-com-timeout-causality.md#cold-boot-and-gui-result).
+  See the [resume snapshot](handoffs/batch-33-xstream-com-timeout-causality.md#post-resume-pci-decode-snapshot).
+
+- One ordinary GUI launch on the unchanged `oem109.inf` reached a black
+  `LeCroy DSO` window and a `No Hardware Detected (2)` dialog. The first
+  WR6k request, `GET_DALLAS_ID`, failed after ten 1-Wire reset polls that
+  ended at `0xFFFFFFFF`. CDB located the visible wait in the message box.
+  Calibration, event status and MAM were not reached. The prior embedded
+  attempt on the same driver passed the ID query. Windows woke from sleep
+  about 110 seconds before the GUI launch, making resume a lead for the
+  unavailable register response.
+- The source now stops Dallas ROM retries after an exhausted poll ends in
+  an all-ones read. Host-only cases passed 5/5 and source contracts 77/77.
+  This offline correction was not deployed. The installed device continues
+  to report OK/problem code zero. See the
+  [GUI result](handoffs/batch-33-xstream-com-timeout-causality.md#gui-result-and-first-failing-operation).
+
+- The November 28 Batch 33 run passed host and capture preflight. The one
+  COM activation coincided with a second XStream process from the service
+  host running `DcomLaunch`. All 718 observed `Acquisition` lookups
+  returned, but their COM server PID is unverified. The observer timed out
+  with no waveform, then the instrumented target was terminated 55 seconds
+  later. No RPC exception was recorded before the observer stopped.
+- All 511 captured WR6k dispatches from the instrumented PID completed. Event
+  registration and the enable mask reached the historical baseline, while
+  the later `85FB/40/01` status query and associated acknowledgement were
+  absent again. There was no observed MAM request or GO. The capture cannot
+  establish whether the expected interrupt or event signal occurred.
+- The embedded run's second process was absent before the later GUI
+  attempt. Any activity between those checks remains unknown. The normal
+  GUI trace observed only its instrumented process. The driver still allows
+  at most one MAM admission and the latch remains unknown.
+  See the [Batch 33 run](handoffs/batch-33-xstream-com-timeout-causality.md#authorized-startup-on-november-28-2026).
+- The normal WDM-v3 retirement path supports reuse by design. The installed
+  one-launch budget rules out regular operation. Consecutive hardware
+  completions and a valid C1 waveform against a known signal remain open.
+
 ## Batch 31 installed candidate runtime qualification
 
 - The signed Release x64 candidate `0.2026.1126.1` was installed once as
@@ -82,6 +653,54 @@
   hashes, exact event timeline, preflight evidence and the incomplete-capture
   limits are recorded in the
   [Batch 32 handoff](handoffs/batch-32-mam-status-xstream-qualification.md).
+
+## Batch 33 offline RPC-timeout analysis
+
+- Batch 32's `0x800706BA` is **indeterminate, with strong timing correlation
+  to launcher termination**. The observer recorded the error at
+  `00:40:28.3430275Z`; the root COM call returned at `00:36:28.5251868Z`, so
+  the call lasted 239.813 s. The internal 240-s observer deadline was
+  `00:40:28.5251868Z`, 182 ms later. That deadline could not interrupt the
+  synchronous `Item('Acquisition')` COM dispatch.
+- The native launcher waited 260 s after `ResumeThread` and then terminated
+  the target with exit code 1460. The retained hook header at
+  `00:36:08.1847243Z` preceded resume; the observer was dispatched at
+  `00:36:08.7843545Z`. Therefore the possible native target deadline spans
+  the RPC timestamp. Batch 32 did not record resume, timeout, termination-call
+  or actual-exit timestamps, so it cannot establish which occurred first.
+- The private trace contains 3,748 records, including 532 completed native
+  `NtDeviceIoControlFile` records and 482 completed `CFDC2110` calls. Those
+  calls returned NTSTATUS success without captured truncation, but protocol
+  response semantics were not validated. Repeated family-1/opcode-`0x81`
+  and family-0/opcode-`0x84` calls continued during the blocked lookup; the
+  final completed native IOCTL was sequence 3748 at `00:38:18.0196946Z`.
+  The hook logs after an API call returns and has no in-flight entry record,
+  so an active call at termination cannot be excluded. No opcode `0x03`,
+  direct `CFDC2138`, MAM GO or waveform was observed.
+- Offline diagnostic changes now journal COM call entry/return/exception,
+  independently timestamp observer and target deadlines, record process/thread
+  snapshots, and persist launcher termination and exit timing. The next
+  experiment remains unauthorized and requires fresh physical isolation
+  confirmation; the MAM one-shot latch remains unknown. See the
+  [Batch 33 handoff](handoffs/batch-33-xstream-com-timeout-causality.md).
+- Focused Windows PowerShell 5.1 validation passed: launcher 51/51, COM
+  lifecycle/process-deadline 24/24, trace/orchestration 32/32, and
+  single-waveform observer 13/13. The x86 launcher/hook tests used synthetic
+  processes only; no vendor COM server, driver or hardware was used.
+- A later fresh owner authorization for one more XStream run stopped during
+  elevated preflight, before the production launcher, DebugView capture, or
+  XStream dispatch. The temporary bootstrap was saved as UTF-8 without a BOM;
+  Windows PowerShell 5.1 therefore misread the German `Überprüfte Treiber`
+  regex literal. Verifier output itself showed flags `0x00000000` and `Keine`
+  verified drivers; an ASCII-only PS 5.1 regex using Unicode code points
+  matched the same read-only output. The bootstrap failure log SHA-256 is
+  `C936EB1BCD9DDF20F81AB590F3F31BE7E6BF696CEDBAD3EC564A00DF55DC36FC` and
+  remains private. No capture or XStream attempt marker exists. Post-stop
+  passive inspection confirmed `oem109.inf`, version `0.2026.1126.1`, the
+  expected loaded SYS hash, device `OK` / problem code 0, service running,
+  and no XStream, DebugView, or `Dbgv` service. The authorized live run was
+  not dispatched; the explicit stop condition was honored. Any future live
+  attempt requires fresh owner authorization.
 
 ## Batch 30 MAM status propagation
 

@@ -242,6 +242,11 @@ Test-Contract "remaining hazardous controls stay absent from Ioctl.c dispatch/so
     $ioctlText -notmatch 'LECS65_IOCTL_PROG_SERTRIG_FPGA|0xCFDC2130'
 }
 
+Test-Contract "exhausted all-ones one-wire poll stops Dallas ROM retries" {
+    $ioctlText -match '(?s)LecOneWireIssue\(.+?i < LECS65_ONEWIRE_POLL_LIMIT.+?if \(value == MAXULONG\) \{[^}]*return STATUS_DEVICE_NOT_CONNECTED;[^}]*\}.+?return STATUS_IO_TIMEOUT;' -and
+    $ioctlText -match '(?s)LecDallasReadId\(.+?for \(attempt = 0; attempt < 10;.+?status = LecOneWireReset\(DevExt\);.+?if \(status == STATUS_DEVICE_NOT_CONNECTED\) \{\s*break;\s*\}.+?if \(!NT_SUCCESS\(status\)\) \{\s*continue;'
+}
+
 Test-Contract "SetOneRegister stays bounded to the known 43-entry native table" {
     $driverText -match 'LECS65_IOCTL_SET_ONE_REGISTER\s+.*?0x0022303C' -and
     $ioctlText -match 'case\s+LECS65_IOCTL_SET_ONE_REGISTER' -and
@@ -437,12 +442,12 @@ Test-Contract "uncertain DMA or mapping ownership is latched on every path" {
     $acquisitionText -match 'Transfer->DmaUnsafeToFree = TRUE' -and
     $acquisitionText -match 'LecQuarantineInterruptAdmission\(DevExt\)' -and
     $interruptText -match 'InterlockedExchange\(&DevExt->DmaUnknownActive, 1\)' -and
-    ([regex]::Matches($ioctlText, 'LecMarkDmaUnknownActive\(').Count -eq 5) -and
-    ([regex]::Matches($ioctlText, 'LecDmaCompletionFinishWait\(').Count -eq 3) -and
-    ([regex]::Matches($ioctlText, 'LecDmaCompletionFinishCleanup\(').Count -eq 3) -and
-    ([regex]::Matches($ioctlText, 'LecArmSelectedDma\(').Count -eq 3) -and
-    ([regex]::Matches($ioctlText, 'LecLaunchSelectedDma\(').Count -eq 3) -and
-    ([regex]::Matches($ioctlText, 'LecCancelSelectedDmaArm\(').Count -eq 3) -and
+    ([regex]::Matches($ioctlText, 'LecMarkDmaUnknownActive\(').Count -eq 6) -and
+    ([regex]::Matches($ioctlText, 'LecDmaCompletionFinishWait\(').Count -eq 4) -and
+    ([regex]::Matches($ioctlText, 'LecDmaCompletionFinishCleanup\(').Count -eq 4) -and
+    ([regex]::Matches($ioctlText, 'LecArmSelectedDma\(').Count -eq 4) -and
+    ([regex]::Matches($ioctlText, 'LecLaunchSelectedDma\(').Count -eq 4) -and
+    ([regex]::Matches($ioctlText, 'LecCancelSelectedDmaArm\(').Count -eq 4) -and
     $deviceText -match 'DmaUnknownActive'
 }
 
@@ -945,6 +950,23 @@ Test-Contract "regular MAM acquisition has a separate kernel launch limit" {
     $packageBuildText -match 'MamLaunchLimit and FirstMamExperimentOnly are mutually exclusive'
 }
 
+Test-Contract "WDM-v3 MTT is default-off and shares the bounded MAM admission budget" {
+    $driverProjectText -match '<LecWdmV3MttDma Condition=.*?>false</LecWdmV3MttDma>' -and
+    $driverProjectText -match 'LECS65_ENABLE_WDM_V3_MTT_DMA=1' -and
+    $ioctlText -match '#define LECS65_ENABLE_WDM_V3_MTT_DMA 0' -and
+    $ioctlText -match '(?s)#if LECS65_ENABLE_WDM_V3_MTT_DMA &&.*?LECS65_MAM_LAUNCH_LIMIT <= 0.*?#error' -and
+    $ioctlText -match '(?s)LecExecuteWdmMttTransferLocked\(.*?Transfer->DataBytes != 0x400UL \|\| LaunchUnits != 0x80.*?LecDmaPnpExecuteLegacyTransfer\(.*?LecValidateMamLaunchLimit, LecExecuteWdmMttTransfer,.*?LecMarkDmaUnknownActive'
+}
+
+Test-Contract "WDM-v3 MTT uses logical descriptors and matched completion" {
+    $body = [regex]::Match($ioctlText, '(?s)LecExecuteWdmMttTransfer\(.*?\n\}')
+    $body.Success -and
+    $body.Value -match 'WRITE_REGISTER_ULONG\(sgta, DescriptorTable.LowPart\)' -and
+    $body.Value -match 'LecLaunchSelectedDma\(' -and
+    $body.Value -match '(?s)Outcome->GoCommitted = dmaLaunched.*?LecDmaCompletionFinishCleanup.*?Outcome->CompletionObserved.*?LecDeselectDmaTransfer' -and
+    $body.Value -notmatch 'DescriptorTablePhysical|MmGetPhysicalAddress'
+}
+
 Test-Contract "package signing is opt-in and thumbprint-bound" {
     $packageBuildText -match '\[switch\]\$Sign' -and
     $packageBuildText -match 'CertificateThumbprint is required with -Sign' -and
@@ -958,6 +980,7 @@ Test-Contract "diagnostic launcher keeps every active capture mode explicitly ga
     $diagnosticLauncherText -match "'RestartWithCapture'" -and
     $diagnosticLauncherText -match "'NoLaunchWithCapture'" -and
     $diagnosticLauncherText -match "'XStreamWithCapture'" -and
+    $diagnosticLauncherText -match "'XStreamGuiWithCapture'" -and
     $diagnosticLauncherText -match '\[switch\]\$AuthorizeKernelCapture' -and
     $diagnosticLauncherText -match '\[switch\]\$AuthorizeInstallation' -and
     $diagnosticLauncherText -match '\[switch\]\$AuthorizePnpRestart' -and
@@ -971,7 +994,7 @@ Test-Contract "diagnostic launcher keeps every active capture mode explicitly ga
     $diagnosticLauncherText -match 'PnpRestartInvocations\+\+' -and
     $diagnosticLauncherText -match 'NoLaunchInvocations\+\+' -and
     $diagnosticLauncherText -match 'XStreamInvocations\+\+' -and
-    $diagnosticLauncherText -match 'Real XStreamWithCapture requires the complete pinned lossless-capture chain' -and
+    $diagnosticLauncherText -match 'XStream capture requires the complete pinned lossless-capture chain' -and
     $diagnosticLauncherText -match 'ExpectedXStreamTraceLauncherHash' -and
     $diagnosticLauncherText -match 'ExpectedXStreamTraceHookHash' -and
     $diagnosticLauncherText -match 'ExpectedXStreamTraceValidatorHash' -and
@@ -979,6 +1002,14 @@ Test-Contract "diagnostic launcher keeps every active capture mode explicitly ga
     $diagnosticLauncherText -match '-Arguments @\(''/restart-device'', \$DeviceInstanceId\)' -and
     $diagnosticLauncherText -match 'no retry was attempted' -and
     $diagnosticLauncherText -notmatch 'scan-devices|disable-device|enable-device|DeviceIoControl|CreateFile'
+}
+
+Test-Contract "Batch 37 100000-admission capture is pinned and GUI-only" {
+    $diagnosticLauncherText -match '\[switch\]\$AuthorizeBatch37Startup' -and
+    $diagnosticLauncherText -match '\$AuthorizeBatch37Startup -and -not \$xstreamGui' -and
+    $diagnosticLauncherText -match 'A2F094A246D014231DEF896E7BB6F67FA3314E928AD0EEEB35C3189A593E4D89' -and
+    $diagnosticLauncherText -match 'E674683582D202D2362AC28F5B79400A95FEE449EA98FCD4EC07958B6A0ADB76' -and
+    $diagnosticLauncherText -match '(?s)if \(\$AuthorizeBatch37Startup\) \{.*?Build.WdmV3MttDma -ne \$true.*?MamLaunchLimit -ne 100000.*?B37-XSTREAM-GUI-01.*?elseif.*?MamLaunchLimit -ne 1'
 }
 
 Test-Contract "single-waveform runner observes automatic XStream data without Acquire" {
@@ -1060,6 +1091,8 @@ Test-Contract "CFDC2110 family-2 opcode 0x03 is exact-shape and transport-only" 
     $driverProjectText -match 'ClCompile Include="CfDc2110Protocol\.c"' -and
     $driverProjectText -match 'ClInclude Include="CfDc2110Protocol\.h"' -and
     $cfDc2110ProtocolHeaderText -match 'LECS65_CFDC2110_OPCODE03_COMMAND_PAYLOAD 112U' -and
+    $cfDc2110ProtocolHeaderText -match 'LECS65_CFDC2110_OPCODE03_SHORT_COMMAND_PAYLOAD 110U' -and
+    $cfDc2110ProtocolText -match '(?s)commandPayload != LECS65_CFDC2110_OPCODE03_COMMAND_PAYLOAD &&\s*commandPayload != LECS65_CFDC2110_OPCODE03_SHORT_COMMAND_PAYLOAD' -and
     $cfDc2110ProtocolHeaderText -match 'LECS65_CFDC2110_OPCODE03_RESPONSE_TIMEOUT_MS 10000U' -and
     $cfDc2110ProtocolText -match 'commandOutput != 6U' -and
     $cfDc2110ProtocolText -match 'responseOutput != LECS65_CFDC2110_OPCODE03_RESPONSE_OUTPUT' -and

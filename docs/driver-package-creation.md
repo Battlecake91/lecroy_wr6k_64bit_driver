@@ -718,3 +718,15 @@ SYS/PDB identity passed for certificate thumbprint
 `4296FA2E355613DF0D5CE6F24D0898E00B706472`. The `/kp` rejection was expected
 for the local test certificate. No driver install, Driver Store staging, PnP
 transition or hardware operation was authorized or performed.
+
+## Bounded WDM-v3 MTT development packages
+
+`-WdmV3MttDma` is an explicit, default-off package option. It requires
+`-WdmV3MamDma`, a positive shared `-MamLaunchLimit`, and no
+`-FirstMamExperimentOnly`. Both builds and the staged SYS must agree
+with the `LECS65_WDM_V3_MTT_DMA_ENABLED` marker and the manifest's
+`Build.WdmV3MttDma` mode. The limit applies to MAM and MTT together.
+Package creation is offline only; neither an unsigned package nor a
+successful build authorizes an increased live launch budget. Existing
+one-launch runtime qualification procedures must not be used unchanged
+for a candidate with a different budget.

@@ -36,6 +36,15 @@ namespace LecS65
         public string StdErr { get; set; }
         public bool JobAssigned { get; set; }
         public bool ProcessTreeClosed { get; set; }
+        public string ProcessStartedUtc { get; set; }
+        public string WaitStartedUtc { get; set; }
+        public string DeadlineUtc { get; set; }
+        public string WaitCompletedUtc { get; set; }
+        public string TerminationRequestedUtc { get; set; }
+        public string JobCloseReturnedUtc { get; set; }
+        public string ProcessExitObservedUtc { get; set; }
+        public bool JobCloseSucceeded { get; set; }
+        public int JobCloseError { get; set; }
     }
 
     public static class NativeProcessRunner
@@ -137,6 +146,49 @@ namespace LecS65
             return String.Join(" ", quoted.ToArray());
         }
 
+        private static void RecordStage(string path, string stage)
+        {
+            if (!String.IsNullOrWhiteSpace(path))
+                File.AppendAllText(path, "Stage=" + stage + " UTC=" +
+                    DateTime.UtcNow.ToString("o") + Environment.NewLine,
+                    new UTF8Encoding(false));
+        }
+
+        // One writer per live stream, owned by its reader callback. Share
+        // read access for readiness polling and flush every complete line.
+        private sealed class LiveLineSink
+        {
+            private readonly string path;
+            private StreamWriter writer;
+            public Exception Failure { get; private set; }
+
+            public LiveLineSink(string path) { this.path = path; }
+
+            public void Append(string line)
+            {
+                if (String.IsNullOrWhiteSpace(path) || Failure != null) return;
+                try
+                {
+                    if (writer == null)
+                    {
+                        writer = new StreamWriter(new FileStream(path,
+                            FileMode.Append, FileAccess.Write, FileShare.ReadWrite),
+                            new UTF8Encoding(false));
+                        writer.AutoFlush = true;
+                    }
+                    writer.WriteLine(line);
+                }
+                catch (Exception error) { Failure = error; }
+            }
+
+            public void Complete()
+            {
+                try { if (writer != null) writer.Dispose(); }
+                catch (Exception error) { if (Failure == null) Failure = error; }
+                finally { writer = null; }
+            }
+        }
+
         public static NativeProcessResult Run(
             string fileName, string[] arguments, string workingDirectory,
             int timeoutMilliseconds, int streamDrainMilliseconds)
@@ -215,6 +267,7 @@ namespace LecS65
                     try { if (!process.HasExited) process.Kill(); } catch { }
                     throw new Win32Exception(error, "AssignProcessToJobObject failed.");
                 }
+                string processStartedUtc = DateTime.UtcNow.ToString("o");
                 if (!String.IsNullOrWhiteSpace(processInfoPath))
                 {
                     using (FileStream info = new FileStream(processInfoPath,
@@ -224,8 +277,7 @@ namespace LecS65
                     {
                         writer.WriteLine("ProcessId=" + process.Id.ToString());
                         writer.WriteLine("Executable=" + fileName);
-                        writer.WriteLine("StartedUtc=" +
-                            DateTime.UtcNow.ToString("o"));
+                        writer.WriteLine("StartedUtc=" + processStartedUtc);
                     }
                 }
 
@@ -233,53 +285,91 @@ namespace LecS65
                 StringBuilder stderr = new StringBuilder();
                 object stdoutLock = new object();
                 object stderrLock = new object();
+                LiveLineSink stdoutSink = new LiveLineSink(liveStdOutPath);
+                LiveLineSink stderrSink = new LiveLineSink(liveStdErrPath);
                 using (ManualResetEvent stdoutClosed = new ManualResetEvent(false))
                 using (ManualResetEvent stderrClosed = new ManualResetEvent(false))
                 {
                 process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e) {
-                    if (e.Data == null) { stdoutClosed.Set(); return; }
+                    if (e.Data == null) {
+                        stdoutSink.Complete();
+                        try { stdoutClosed.Set(); } catch (ObjectDisposedException) { }
+                        return;
+                    }
                     lock (stdoutLock) {
                         stdout.AppendLine(e.Data);
-                        if (!String.IsNullOrWhiteSpace(liveStdOutPath))
-                            File.AppendAllText(liveStdOutPath, e.Data + Environment.NewLine,
-                                new UTF8Encoding(false));
+                        stdoutSink.Append(e.Data);
                     }
                 };
                 process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e) {
-                    if (e.Data == null) { stderrClosed.Set(); return; }
+                    if (e.Data == null) {
+                        stderrSink.Complete();
+                        try { stderrClosed.Set(); } catch (ObjectDisposedException) { }
+                        return;
+                    }
                     lock (stderrLock) {
                         stderr.AppendLine(e.Data);
-                        if (!String.IsNullOrWhiteSpace(liveStdErrPath))
-                            File.AppendAllText(liveStdErrPath, e.Data + Environment.NewLine,
-                                new UTF8Encoding(false));
+                        stderrSink.Append(e.Data);
                     }
                 };
                 process.BeginOutputReadLine();
                 process.BeginErrorReadLine();
+                DateTime waitStarted = DateTime.UtcNow;
+                string waitStartedUtc = waitStarted.ToString("o");
+                string deadlineUtc = waitStarted.AddMilliseconds(
+                    timeoutMilliseconds).ToString("o");
+                RecordStage(processInfoPath, "WaitStarted");
                 bool exited = process.WaitForExit(timeoutMilliseconds);
+                RecordStage(processInfoPath, "WaitReturned");
+                string waitCompletedUtc = DateTime.UtcNow.ToString("o");
                 int exitCode = exited ? process.ExitCode : 124;
+                string terminationRequestedUtc = exited ? null :
+                    DateTime.UtcNow.ToString("o");
 
-                CloseHandle(job);
-                job = IntPtr.Zero;
+                RecordStage(processInfoPath, "JobCloseStarted");
+                bool jobCloseSucceeded = CloseHandle(job);
+                RecordStage(processInfoPath, "JobCloseReturned");
+                int jobCloseError = jobCloseSucceeded ? 0 :
+                    Marshal.GetLastWin32Error();
+                string jobCloseReturnedUtc = DateTime.UtcNow.ToString("o");
+                if (jobCloseSucceeded)
+                    job = IntPtr.Zero;
 
                 Stopwatch drainWatch = Stopwatch.StartNew();
                 bool processStopped = exited || process.WaitForExit(streamDrainMilliseconds);
+                string processExitObservedUtc = processStopped && process.HasExited ?
+                    DateTime.UtcNow.ToString("o") : null;
                 int remainingDrainMilliseconds = Math.Max(0,
                     streamDrainMilliseconds - (int)drainWatch.ElapsedMilliseconds);
+                RecordStage(processInfoPath, "DrainStarted");
                 bool stdoutDrained = stdoutClosed.WaitOne(remainingDrainMilliseconds);
+                RecordStage(processInfoPath, stdoutDrained ? "StdoutDrained" : "StdoutDrainTimeout");
                 remainingDrainMilliseconds = Math.Max(0,
                     streamDrainMilliseconds - (int)drainWatch.ElapsedMilliseconds);
                 bool stderrDrained = stderrClosed.WaitOne(remainingDrainMilliseconds);
+                RecordStage(processInfoPath, stderrDrained ? "StderrDrained" : "StderrDrainTimeout");
                 bool streamsDrained = stdoutDrained && stderrDrained;
                 if (!streamsDrained)
                 {
                     try { process.CancelOutputRead(); } catch { }
                     try { process.CancelErrorRead(); } catch { }
                 }
-                string capturedStdout;
-                string capturedStderr;
-                lock (stdoutLock) { capturedStdout = stdout.ToString(); }
-                lock (stderrLock) { capturedStderr = stderr.ToString(); }
+                RecordStage(processInfoPath, "SnapshotStarted");
+                // Do not wait indefinitely for a writer after a drain timeout.
+                string capturedStdout = String.Empty;
+                string capturedStderr = String.Empty;
+                if (Monitor.TryEnter(stdoutLock)) {
+                    try { capturedStdout = stdout.ToString(); }
+                    finally { Monitor.Exit(stdoutLock); }
+                }
+                if (Monitor.TryEnter(stderrLock)) {
+                    try { capturedStderr = stderr.ToString(); }
+                    finally { Monitor.Exit(stderrLock); }
+                }
+                if (streamsDrained && (stdoutSink.Failure != null || stderrSink.Failure != null))
+                    throw new IOException("Live capture stream write failed.",
+                        stdoutSink.Failure ?? stderrSink.Failure);
+                RecordStage(processInfoPath, "SnapshotCompleted");
 
                 return new NativeProcessResult {
                     ProcessId = process.Id,
@@ -289,7 +379,16 @@ namespace LecS65
                     StdOut = capturedStdout,
                     StdErr = capturedStderr,
                     JobAssigned = true,
-                    ProcessTreeClosed = processStopped
+                    ProcessTreeClosed = processStopped,
+                    ProcessStartedUtc = processStartedUtc,
+                    WaitStartedUtc = waitStartedUtc,
+                    DeadlineUtc = deadlineUtc,
+                    WaitCompletedUtc = waitCompletedUtc,
+                    TerminationRequestedUtc = terminationRequestedUtc,
+                    JobCloseReturnedUtc = jobCloseReturnedUtc,
+                    ProcessExitObservedUtc = processExitObservedUtc,
+                    JobCloseSucceeded = jobCloseSucceeded,
+                    JobCloseError = jobCloseError
                 };
                 }
             }
@@ -298,7 +397,11 @@ namespace LecS65
                 if (job != IntPtr.Zero)
                     CloseHandle(job);
                 if (process != null)
+                {
+                    RecordStage(processInfoPath, "DisposeStarted");
                     process.Dispose();
+                    RecordStage(processInfoPath, "DisposeCompleted");
+                }
             }
         }
     }
@@ -357,6 +460,7 @@ function Invoke-LecS65NativeProcess {
         [hashtable]$EnvironmentVariables,
         [switch]$SuppressConsoleOutput,
         [switch]$AllowPositiveExitCode,
+        [switch]$ReturnOnTimeout,
         [switch]$ReturnOnNonZeroExit
     )
 
@@ -456,6 +560,24 @@ function Invoke-LecS65NativeProcess {
         throw $message
     }
 
+    if ($null -ne $resolvedProcessInfo) {
+        $metadata = @(
+            "WaitStartedUtc=$($result.WaitStartedUtc)"
+            "DeadlineUtc=$($result.DeadlineUtc)"
+            "WaitCompletedUtc=$($result.WaitCompletedUtc)"
+            "TerminationRequestedUtc=$($result.TerminationRequestedUtc)"
+            "JobCloseReturnedUtc=$($result.JobCloseReturnedUtc)"
+            "JobCloseSucceeded=$($result.JobCloseSucceeded.ToString().ToLowerInvariant())"
+            "JobCloseError=$($result.JobCloseError)"
+            "ProcessExitObservedUtc=$($result.ProcessExitObservedUtc)"
+            "ExitCode=$($result.ExitCode)"
+            "TimedOut=$($result.TimedOut.ToString().ToLowerInvariant())"
+            "ProcessTreeClosed=$($result.ProcessTreeClosed.ToString().ToLowerInvariant())"
+        ) -join [Environment]::NewLine
+        [System.IO.File]::AppendAllText($resolvedProcessInfo,
+            $metadata + [Environment]::NewLine,
+            (New-Object System.Text.UTF8Encoding($false)))
+    }
     if ($null -ne $resolvedLog) {
         $summary = if ($result.StreamDrainTimedOut) {
             "=== PROCESS RESULT UNCERTAIN: OUTPUT STREAM DRAIN TIMED OUT; EXIT CODE: $($result.ExitCode) ==="
@@ -475,7 +597,7 @@ function Invoke-LecS65NativeProcess {
     if (-not $SuppressConsoleOutput -and -not [string]::IsNullOrEmpty($result.StdErr)) {
         [Console]::Error.Write($result.StdErr)
     }
-    if ($result.TimedOut) {
+    if ($result.TimedOut -and -not $ReturnOnTimeout) {
         throw "$Name timed out after $TimeoutSeconds seconds; its assigned process tree was terminated."
     }
     if ($result.ExitCode -ne 0 -and

@@ -2,6 +2,17 @@
 #include "DmaPnpPublication.h"
 #include "CfDc2110Protocol.h"
 
+#ifndef LECS65_ENABLE_WDM_V3_MTT_DMA
+#define LECS65_ENABLE_WDM_V3_MTT_DMA 0
+#endif
+
+#if LECS65_ENABLE_WDM_V3_MTT_DMA && \
+    (LECS65_ENABLE_UNSAFE_LEGACY_PFN_DMA || \
+     !LECS65_ENABLE_WDM_V3_MAM_DMA || \
+     LECS65_FIRST_MAM_EXPERIMENT_ONLY || LECS65_MAM_LAUNCH_LIMIT <= 0)
+#error WDM-v3 MTT requires a bounded regular WDM-v3 MAM build without legacy PFN DMA.
+#endif
+
 static
 BOOLEAN
 LecIsPrivateDebugIoctl(
@@ -214,6 +225,16 @@ LecOneWireIssue(
         }
     }
 
+    if (value == MAXULONG) {
+        /*
+         * A full busy poll ending with an all-ones BAR read did not
+         * establish a usable controller response. Do not retry the ROM
+         * transaction against this register mapping.
+         */
+        LecTrace("ONEWIRE unavailable after poll: command=%lu\n", Command);
+        return STATUS_DEVICE_NOT_CONNECTED;
+    }
+
     LecTrace(
         "ONEWIRE timeout: command=%lu last=0x%08lX\n",
         Command,
@@ -364,22 +385,17 @@ LecDallasReadId(
         ULONG i;
 
         status = LecOneWireReset(DevExt);
-        if (!NT_SUCCESS(status)) {
-            continue;
+        if (NT_SUCCESS(status)) {
+            status = LecOneWireWriteByte(DevExt, 0x33);
         }
 
-        status = LecOneWireWriteByte(DevExt, 0x33);
-        if (!NT_SUCCESS(status)) {
-            continue;
-        }
-
-        for (i = 0; i < 8; ++i) {
+        for (i = 0; NT_SUCCESS(status) && i < 8; ++i) {
             status = LecOneWireReadByte(DevExt, &Id[i]);
-            if (!NT_SUCCESS(status)) {
-                break;
-            }
         }
 
+        if (status == STATUS_DEVICE_NOT_CONNECTED) {
+            break;
+        }
         if (!NT_SUCCESS(status)) {
             continue;
         }
@@ -2498,11 +2514,24 @@ LecIsAllowedCfDc2110(
     return FALSE;
 }
 
+#if LECS65_ENABLE_WDM_V3_MTT_DMA
+static NTSTATUS
+LecExecuteWdmMttTransferLocked(
+    _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
+    _Inout_ PLECS65_TRANSFER Transfer,
+    _In_ HANDLE OwnerProcessId,
+    _In_ PFILE_OBJECT FileObject,
+    _In_opt_ volatile BOOLEAN* CancelRequested,
+    _In_ USHORT LaunchUnits);
+#endif
+
 static
 NTSTATUS
 LecIoctlCfDc2110(
     _In_ PLECS65_DEVICE_EXTENSION DevExt,
     _In_ HANDLE OwnerProcessId,
+    _In_ PFILE_OBJECT FileObject,
+    _In_opt_ volatile BOOLEAN* CancelRequested,
     _Inout_updates_bytes_(OutputLength) UCHAR* SystemBuffer,
     _In_ ULONG InputLength,
     _In_ ULONG OutputLength,
@@ -2523,6 +2552,11 @@ LecIoctlCfDc2110(
     ULONG outputOffset;
     ULONG totalOutput = 0;
     NTSTATUS status = STATUS_SUCCESS;
+
+#if !LECS65_ENABLE_WDM_V3_MTT_DMA
+    UNREFERENCED_PARAMETER(FileObject);
+    UNREFERENCED_PARAMETER(CancelRequested);
+#endif
 
     if (SystemBuffer == NULL || InputLength == 0) {
         return STATUS_INVALID_PARAMETER;
@@ -3181,10 +3215,16 @@ LecIoctlCfDc2110(
                         protocolStatus = 4;
                     }
                     else {
+#if LECS65_ENABLE_WDM_V3_MTT_DMA
+                        hwStatus = LecExecuteWdmMttTransferLocked(
+                            DevExt, transfer, OwnerProcessId, FileObject,
+                            CancelRequested, launchUnits);
+#else
                         hwStatus = LecExecuteLegacyMttTransferLocked(
                             DevExt,
                             transfer,
                             launchUnits);
+#endif
 
                         protocolStatus =
                             NT_SUCCESS(hwStatus) ? 0 : 8;
@@ -3647,6 +3687,7 @@ typedef struct _LECS65_WDM_MAM_EXECUTE_CONTEXT {
     PLECS65_TRANSFER Transfer;
     UCHAR Channel;
     ULONG Config;
+    USHORT MttLaunchUnits;
 } LECS65_WDM_MAM_EXECUTE_CONTEXT,
     *PLECS65_WDM_MAM_EXECUTE_CONTEXT;
 
@@ -3919,6 +3960,178 @@ Done:
     Outcome->Status = status;
     return status;
 }
+
+#if LECS65_ENABLE_WDM_V3_MTT_DMA
+/*
+ * Experimental exact-shape MTT executor. The caller holds TransferMutex;
+ * the shared WDM-v3 stage owns the descriptor table and the SG mapping.
+ * Unlike legacy PFN MTT, no registration-derived physical address is used.
+ */
+static NTSTATUS
+LecExecuteWdmMttTransfer(
+    _Inout_ PVOID Context,
+    _In_ ULONGLONG TransactionGeneration,
+    _In_ PHYSICAL_ADDRESS DescriptorTable,
+    _In_ ULONG DescriptorEntries,
+    _In_ ULONG TransferBytes,
+    _Out_ PLECS65_DMA_LEGACY_TRANSFER_OUTCOME Outcome)
+{
+    PLECS65_WDM_MAM_EXECUTE_CONTEXT execute =
+        (PLECS65_WDM_MAM_EXECUTE_CONTEXT)Context;
+    PLECS65_DEVICE_EXTENSION devExt;
+    PLECS65_TRANSFER transfer;
+    volatile ULONG* sgta;
+    volatile ULONG* iimtc;
+    volatile ULONG* iimcl;
+    volatile ULONG* mttrgo;
+    ULONGLONG dmaGeneration = 0;
+    LARGE_INTEGER timeout;
+    NTSTATUS status;
+    NTSTATUS disableStatus = STATUS_SUCCESS;
+    BOOLEAN transferSelected = FALSE;
+    BOOLEAN transferArmed = FALSE;
+    BOOLEAN interruptEnabled = FALSE;
+    BOOLEAN dmaLaunched = FALSE;
+    BOOLEAN cleanupUncertain = FALSE;
+
+    UNREFERENCED_PARAMETER(TransactionGeneration);
+    if (Outcome == NULL) return STATUS_INVALID_PARAMETER;
+    RtlZeroMemory(Outcome, sizeof(*Outcome));
+    Outcome->Status = STATUS_INVALID_PARAMETER;
+    if (execute == NULL || execute->DevExt == NULL ||
+        execute->Transfer == NULL || DescriptorEntries < 2 ||
+        TransferBytes != 0x400UL || execute->MttLaunchUnits != 0x80 ||
+        DescriptorTable.QuadPart < 0 ||
+        (ULONGLONG)DescriptorTable.QuadPart > MAXULONG) {
+        return STATUS_INVALID_PARAMETER;
+    }
+
+    devExt = execute->DevExt;
+    transfer = execute->Transfer;
+    status = LecResolveRegister(devExt, 0, 0x040, &sgta);
+    if (!NT_SUCCESS(status)) goto Done;
+    status = LecResolveRegister(devExt, 0, 0x044, &iimtc);
+    if (!NT_SUCCESS(status)) goto Done;
+    status = LecResolveRegister(devExt, 0, 0x048, &iimcl);
+    if (!NT_SUCCESS(status)) goto Done;
+    status = LecResolveRegister(devExt, 1, 0x084, &mttrgo);
+    if (!NT_SUCCESS(status)) goto Done;
+
+    WRITE_REGISTER_ULONG(sgta, DescriptorTable.LowPart);
+    WRITE_REGISTER_ULONG(iimtc, TransferBytes / sizeof(ULONG));
+    KeResetEvent(&transfer->CompletionEvent);
+    (VOID)InterlockedAnd(
+        (volatile LONG*)&devExt->InterruptPendingShadow, ~1L);
+
+    status = LecSelectDmaTransfer(devExt, transfer, &dmaGeneration);
+    if (!NT_SUCCESS(status)) goto Cleanup;
+    transferSelected = TRUE;
+    if (!LecArmSelectedDma(devExt, dmaGeneration)) {
+        status = STATUS_INVALID_DEVICE_STATE;
+        goto Cleanup;
+    }
+    transferArmed = TRUE;
+    status = LecUpdateInterruptMask(devExt, 0, 0x01UL, TRUE);
+    if (!NT_SUCCESS(status)) goto Cleanup;
+    interruptEnabled = TRUE;
+
+    status = LecLaunchSelectedDma(
+        devExt, dmaGeneration, iimcl, mttrgo,
+        (ULONG)execute->MttLaunchUnits, &dmaLaunched);
+    Outcome->GoCommitted = dmaLaunched;
+    if (!NT_SUCCESS(status)) goto Cleanup;
+
+    timeout.QuadPart = -50000000LL;
+    status = KeWaitForSingleObject(
+        &transfer->CompletionEvent, Executive, KernelMode, FALSE, &timeout);
+    if (status == STATUS_TIMEOUT) status = STATUS_IO_TIMEOUT;
+
+Cleanup:
+    if (transferArmed && !dmaLaunched &&
+        !LecCancelSelectedDmaArm(devExt, dmaGeneration)) {
+        (void)LecDmaCompletionFinishWait(
+            &devExt->DmaCompletion, dmaGeneration, FALSE);
+        status = STATUS_IO_DEVICE_ERROR;
+    }
+    if (interruptEnabled) {
+        disableStatus = LecUpdateInterruptMask(devExt, 0x01UL, 0, TRUE);
+        if (NT_SUCCESS(status) && !NT_SUCCESS(disableStatus)) {
+            status = disableStatus;
+        }
+    }
+    if (dmaLaunched) {
+        cleanupUncertain = LecDmaCompletionFinishCleanup(
+            &devExt->DmaCompletion, dmaGeneration,
+            (BOOLEAN)(status == STATUS_SUCCESS),
+            (BOOLEAN)NT_SUCCESS(disableStatus));
+        Outcome->CompletionObserved = (BOOLEAN)(
+            status == STATUS_SUCCESS && !cleanupUncertain);
+        if (cleanupUncertain && NT_SUCCESS(status)) {
+            status = STATUS_IO_DEVICE_ERROR;
+        }
+    }
+    if (transferSelected) {
+        LecDeselectDmaTransfer(devExt, transfer, dmaGeneration);
+    }
+
+Done:
+    Outcome->Status = status;
+    return status;
+}
+
+static NTSTATUS
+LecExecuteWdmMttTransferLocked(
+    _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
+    _Inout_ PLECS65_TRANSFER Transfer,
+    _In_ HANDLE OwnerProcessId,
+    _In_ PFILE_OBJECT FileObject,
+    _In_opt_ volatile BOOLEAN* CancelRequested,
+    _In_ USHORT LaunchUnits)
+{
+    LECS65_DMA_PNP_PUBLICATION_REFERENCE reference = { 0 };
+    LECS65_DMA_PREPARE_RESULT prepareResult = { 0 };
+    LECS65_WDM_MAM_EXECUTE_CONTEXT executeContext = { 0 };
+    NTSTATUS status;
+
+    /* Only the normal historical 1024-byte / 0x80 helper shape is admitted. */
+    if (Transfer == NULL || OwnerProcessId == NULL || FileObject == NULL ||
+        Transfer->DataBytes != 0x400UL || LaunchUnits != 0x80) {
+        return STATUS_INVALID_PARAMETER;
+    }
+    if (!DevExt->Started || DevExt->Removed || !DevExt->InterruptConnected ||
+        InterlockedCompareExchange(&DevExt->DmaUnknownActive, 0, 0) != 0 ||
+        DevExt->DmaPnpPublication == NULL) {
+        return STATUS_DEVICE_NOT_READY;
+    }
+    if (DevExt->CurrentTransfer != NULL) return STATUS_DEVICE_BUSY;
+
+    status = LecDmaPnpPublicationAcquire(DevExt->DmaPnpPublication, &reference);
+    if (!NT_SUCCESS(status)) return status;
+    executeContext.DevExt = DevExt;
+    executeContext.Transfer = Transfer;
+    executeContext.MttLaunchUnits = LaunchUnits;
+    /*
+     * Share the cumulative per-FDO launch budget with MAM. MTT must not
+     * silently bypass the experimental limit or get a separate free GO.
+     */
+    status = LecDmaPnpExecuteLegacyTransfer(
+        reference.Parent, Transfer->SourceMdlChain, Transfer->DataBytes,
+        (ULONG_PTR)OwnerProcessId, (ULONG_PTR)FileObject, CancelRequested,
+        LecValidateMamLaunchLimit, LecExecuteWdmMttTransfer,
+        &executeContext, &prepareResult);
+
+    if (prepareResult.MappingToken != 0 && !prepareResult.MappingReleased) {
+        LecMarkDmaUnknownActive(DevExt, Transfer);
+    }
+    (void)LecDmaPnpPublicationRelease(DevExt->DmaPnpPublication, &reference);
+    LecTrace(
+        "MTT WDM-v3 transaction: token=%lu bytes=%lu segments=%lu descriptors=%lu completed=%u released=%u quarantined=%u status=0x%08X\n",
+        Transfer->Token, Transfer->DataBytes, prepareResult.SegmentCount,
+        prepareResult.DescriptorEntries, prepareResult.CompletionObserved,
+        prepareResult.MappingReleased, prepareResult.Quarantined, status);
+    return status;
+}
+#endif
 #endif
 
 static
@@ -4671,6 +4884,8 @@ LecS65DeviceControl(
             status = LecIoctlCfDc2110(
                 devExt,
                 ownerProcessId,
+                stack->FileObject,
+                &Irp->Cancel,
                 (UCHAR*)systemBuffer,
                 inputLength,
                 outputLength,
