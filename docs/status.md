@@ -1,5 +1,42 @@
 # Current project status
 
+## Development direction correction (2026-11-29)
+
+The owner reports relay switching on every acquisition with Batch 37,
+in addition to the earlier channel-control and suspect-waveform
+regressions. Stop further live Batch 37 tests. The cause of relay
+switching is not established; successful DMA return values are not
+functional acceptance.
+
+The development objective is to improve the functional September
+prototype, not replace its working oscilloscope behavior. The historical
+commit `769e9cb19768be19097de27deb2794d5eba4ebf9` is accessible and its
+README explicitly records correct-looking amplitude/frequency, timebase,
+vertical scale, coupling, bandwidth, trigger changes and two-channel
+10-GS/s operation in the normal-operation regression. A later historical
+revision `0f7a122` documents AP015 recognition, hotplug and jaw state,
+but also distinguishes the subsequent error-status patch from the last
+fully tested XStream baseline. Identify the exact last known-good
+driver tree and its original test evidence before choosing the base.
+The current branch is 947 commits ahead of the September reference
+according to the repository comparison; core acquisition and IOCTL
+sources have changed and numerous DMA/lifetime modules were added.
+
+Preserve this branch and all private evidence. Further development must
+start with an offline baseline-versus-current source and behavior
+comparison, explicitly separating necessary memory/DMA ownership fixes
+from changes to already working protocol, interrupt and acquisition
+behavior. Carry only reviewed necessary changes into a separate
+baseline-derived development branch. Do not restore unsafe CPU-PFN DMA,
+weaken quarantine, modify licensing, or install/run the historical
+binary without separate review and authorization. A working historical
+prototype is a functional reference, not a safety certification.
+Acceptance is measured by preservation of normal channel settings,
+trigger, waveform fidelity, acquisition rate, relay behavior, and
+AP015/ProBus operation, not by dry-test counts alone. No additional live
+attempt or DMA-budget increase is authorized.
+
+
 ## XStream acquisition restoration
 
 
