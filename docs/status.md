@@ -420,10 +420,29 @@
   that observation; obtain final file inventory before diagnosing
   a further hang. Real high-volume finalization and full launcher
   mock qualification remain open.
-  Next: analyze packed CFDC2110 command/response headers, protocol
-  status, command timing and final request sequence offline.
-  Do not increase the DMA budget or change the driver until this
-  evidence is understood. Known input stimulus remains unspecified.
+  Final inventory confirms incomplete outer/worker finalization:
+  result.json and capture-child logs zero bytes, worker sidecar absent,
+  live stdout 99,826,017 bytes, raw kernel log 98,704,860 bytes.
+  Native stages reached DisposeCompleted but subsequent PowerShell
+  process metadata is absent. The failure is now localized between
+  native return/disposal and PowerShell result publication; exact
+  cause is unproven. Large in-memory stdout materialization is a
+  candidate, not an established root cause.
+  First packed A5FB response status summary: family 1 opcode 0x42,
+  94-byte requests: 192 status 4, six status 0; other summarized
+  first command statuses zero. This is not sufficient to establish
+  a JTAG bug: legacy FUN_00015C7E intentionally rejects mode 2
+  without hardware access with status 4 and a defined pending
+  response header (see docs/ioctl-map.md, Mode-2 JTAG pending
+  response closed). Determine mode distribution and matching fetch
+  headers offline; do not enable unsupported JTAG modes or copy
+  undefined legacy pool contents. Family 1 opcode 0x96 (28 bytes)
+  had the slowest observed calls, approximately 62–94 ms.
+  No causal link to failed channel adjustment established.
+  Next: inspect packed command/fetch metadata and distinguish
+  UI nonresponse from rejected settings. Do not increase the DMA
+  budget or change the driver until evidence supports a change.
+  Known input stimulus remains unspecified.
   Private evidence: Batch36-XStreamGui-01.
   One startup authorization consumed. No retry or further hardware
   actions authorized. A longer bounded qualification with a known
