@@ -256,7 +256,13 @@
   `0.2026.1129.3`, to the stable PCI instance; device OK/problem 0,
   service running and System32 SYS SHA-256 matched the signed candidate.
   Private evidence: Batch36-InstallWithCapture-01.
-  Repeat the PCI/resource and register preflight before startup.
+  Batch 36 read-only hardware preflight passed on the same boot
+  (13:49:12 local; last recorded wake 13:37:06). BDF 5:1.0,
+  PCI Command 0x0006, status 0x0208, BAR0/1/2
+  0xF7CBFE00/0xF7CC0000/0xF7CBFC00 match allocated memory resources.
+  IRQ line/allocation 19, pin 1, INTx enabled. Four-byte replies:
+  FVER=2, ACQFVER=3, ONEWIRE=2 (BUSY clear).
+  Private evidence: Batch36-HardwarePreflight-01.
   Current DMA admission count and live Batch 36 behavior remain
   unmeasured. The one GUI startup authorization remains unused.
   No retry, reboot or deliberate Single action is authorized.
