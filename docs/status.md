@@ -156,7 +156,23 @@
   42/42 trace tests, 55,000 DMA stress iterations and 11,000 INTEN
   iterations). Existing trace-hook C4152 warnings remain. SYS/PDB
   identity, INF validation and catalog signability passed. Package
-  state is UnsignedValidationOnly. No signing or installation yet.
+  state was UnsignedValidationOnly. The owner subsequently authorized
+  signing and successfully promoted Batch35-SignedCandidate-01 without
+  rebuilding. The signer reported 856 functional tests and 66,000
+  stress iterations. INF validation, SYS/CAT Authenticode, catalog
+  membership and SYS/PDB identity passed. Microsoft kernel policy
+  rejected the local test certificate as expected. Signatures are not
+  timestamped. Signed manifest SHA-256:
+  `072149E07D35065406AEFB50C3FBF1268AAB7E3C935206CE4D2A56ED123227DC`.
+  Signed artifact SHA-256:
+  INF `19FEA2848C124140CFF4F0B98E881DCE7F33952A6E347D376BB9CFDA7AD54919`;
+  CAT `8FADB725F53511B12C13545B6023244E27158D1254993BFE62A8679EB2D6B54B`;
+  SYS `A2D69BB5A61CB4A7CF5462A0E380AECDE90F689815708BA14E6701AC43F8CF10`;
+  PDB `8122F6D940CC5455EB716D995A6C7A9D8BA7372CEFC7910C1E41BB7378B58C95`.
+  Release PDB RSDS GUID 57A97B24-EFA8-4155-970F-729A3DD576FB, age 1.
+  No installation or hardware test of Batch 35 has occurred.
+  The existing Batch 34 GUI exception remains pinned to its own
+  two-admission candidate; do not reuse it for Batch 35.
   Limit 16 is a qualification budget, not a full-startup guarantee
   or authorization for live use.
   Preserve WDM mapping, completion and unknown-active quarantine.
