@@ -146,8 +146,19 @@
   reported. The single startup authorization is consumed.
   Next qualification should exercise the larger MAM transfers and
   repeated MAM/MTT retirement under a separately reviewed finite budget.
-  A budget of 16 is proposed for offline package preparation only;
-  it is not a full-startup guarantee or authorization for live use.
+  Batch35-UnsignedCandidate-01 was successfully built offline at
+  workflow commit `baebffdb`, with the same reviewed driver/include
+  trees as Batch 34, both WDM modes enabled and shared limit 16.
+  Version: `0.2026.1129.2`; manifest SHA-256:
+  `EB4202AE141E14BF31CFD92A1CD91FC7A0CA817BF381101C705B0A2548D6334D`.
+  Debug and Release x64 built with zero warnings/errors; the full
+  dry regression passed (80/80 source contracts, 25/25 opcode-03,
+  42/42 trace tests, 55,000 DMA stress iterations and 11,000 INTEN
+  iterations). Existing trace-hook C4152 warnings remain. SYS/PDB
+  identity, INF validation and catalog signability passed. Package
+  state is UnsignedValidationOnly. No signing or installation yet.
+  Limit 16 is a qualification budget, not a full-startup guarantee
+  or authorization for live use.
   Preserve WDM mapping, completion and unknown-active quarantine.
 - Synthetic close/termination tests reproduced missing-footer cases and
   verified the hardened tracer. See the
