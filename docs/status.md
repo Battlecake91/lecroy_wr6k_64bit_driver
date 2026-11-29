@@ -184,8 +184,14 @@
   device OK/problem 0, service running and System32 SYS hash matched
   the signed candidate. Evidence: private `Batch35-InstallWithCapture-01`.
   The repeated console transcript represents the same single installation.
-  Live PCI and register preflight and actual Batch 35 DMA results
-  remain pending; the FDO admission count is unmeasured. No reboot, retry or deliberate
+  Batch 35 read-only hardware preflight passed on the same boot
+  (13:49:12 local; last recorded wake 13:37:06). BDF 5:1.0, PCI
+  Command 0x0006, status 0x0208, BAR0/1/2 0xF7CBFE00/0xF7CC0000/
+  0xF7CBFC00 match allocated resources; IRQ 19, pin 1, INTx enabled.
+  Four-byte register replies: FVER=2, ACQFVER=3, ONEWIRE=2 (BUSY
+  clear). Private evidence: Batch35-HardwarePreflight-01.
+  The FDO admission count and actual Batch 35 DMA results remain
+  unmeasured. One authorized captured GUI startup remains pending. No reboot, retry or deliberate
   Single action is authorized. Limit 16 is a qualification budget,
   not a full-startup guarantee.
   Preserve WDM mapping, completion and unknown-active quarantine.
