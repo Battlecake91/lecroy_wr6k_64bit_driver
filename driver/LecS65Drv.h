@@ -211,6 +211,11 @@ typedef struct _LECS65_DEVICE_EXTENSION {
     PDEVICE_OBJECT Self;
     PDEVICE_OBJECT PhysicalDeviceObject;
     PDEVICE_OBJECT LowerDeviceObject;
+    IO_REMOVE_LOCK RemoveLock;
+    KSPIN_LOCK IoAdmissionLock;
+    KEVENT IoIdleEvent;
+    ULONG ActiveIoctls;
+    BOOLEAN AcceptIoctls;
 
     BOOLEAN Started;
     BOOLEAN Removed;
@@ -318,6 +323,17 @@ NTSTATUS LecForwardAndWait(
     _In_ PLECS65_DEVICE_EXTENSION DevExt,
     _Inout_ PIRP Irp
     );
+
+#define LECS65_PNP_STATUS_DIAGNOSTICS 0
+NTSTATUS LecForwardLockedIrp(
+    _In_ PLECS65_DEVICE_EXTENSION DevExt,
+    _Inout_ PIRP Irp,
+    _In_ BOOLEAN IsPowerIrp);
+BOOLEAN LecEnterIoctl(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
+VOID LecLeaveIoctl(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
+VOID LecSetIoctlAdmission(_Inout_ PLECS65_DEVICE_EXTENSION DevExt, _In_ BOOLEAN Enable);
+VOID LecDrainIoctls(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
+VOID LecQuiesceDeferredWork(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
 
 NTSTATUS LecHandleStartDevice(
     _Inout_ PLECS65_DEVICE_EXTENSION DevExt,

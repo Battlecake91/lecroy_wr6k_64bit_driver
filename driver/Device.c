@@ -1,57 +1,5 @@
 #include "LecS65Drv.h"
 
-static
-NTSTATUS
-LecCompletionSetEvent(
-    _In_ PDEVICE_OBJECT DeviceObject,
-    _In_ PIRP Irp,
-    _In_ PVOID Context
-    )
-{
-    PKEVENT event = (PKEVENT)Context;
-
-    UNREFERENCED_PARAMETER(DeviceObject);
-    UNREFERENCED_PARAMETER(Irp);
-
-    KeSetEvent(event, IO_NO_INCREMENT, FALSE);
-    return STATUS_MORE_PROCESSING_REQUIRED;
-}
-
-NTSTATUS
-LecForwardAndWait(
-    _In_ PLECS65_DEVICE_EXTENSION DevExt,
-    _Inout_ PIRP Irp
-    )
-{
-    KEVENT event;
-    NTSTATUS status;
-
-    KeInitializeEvent(&event, NotificationEvent, FALSE);
-
-    IoCopyCurrentIrpStackLocationToNext(Irp);
-    IoSetCompletionRoutine(
-        Irp,
-        LecCompletionSetEvent,
-        &event,
-        TRUE,
-        TRUE,
-        TRUE);
-
-    status = IoCallDriver(DevExt->LowerDeviceObject, Irp);
-
-    if (status == STATUS_PENDING) {
-        KeWaitForSingleObject(
-            &event,
-            Executive,
-            KernelMode,
-            FALSE,
-            NULL);
-        status = Irp->IoStatus.Status;
-    }
-
-    return status;
-}
-
 VOID
 LecReleaseLegacyEvents(
     _Inout_ PLECS65_DEVICE_EXTENSION DevExt
@@ -485,7 +433,13 @@ LecS65Pnp(
     PLECS65_DEVICE_EXTENSION devExt =
         (PLECS65_DEVICE_EXTENSION)DeviceObject->DeviceExtension;
     PIO_STACK_LOCATION stack = IoGetCurrentIrpStackLocation(Irp);
-    NTSTATUS status;
+    NTSTATUS status = IoAcquireRemoveLock(&devExt->RemoveLock, Irp);
+    if (!NT_SUCCESS(status)) {
+        Irp->IoStatus.Status = status;
+        Irp->IoStatus.Information = 0;
+        IoCompleteRequest(Irp, IO_NO_INCREMENT);
+        return status;
+    }
 
     LecTrace("PNP: minor=0x%02X\n", stack->MinorFunction);
 
@@ -500,62 +454,86 @@ LecS65Pnp(
             if (NT_SUCCESS(status)) {
                 NTSTATUS irqStatus;
 
-                devExt->Started = TRUE;
-
-                /*
-                 * Connecting the interrupt is passive until an understood
-                 * source is explicitly enabled in InterruptEnableShadow.
-                 * Do not fail safe bring-up if a platform refuses the legacy
-                 * line interrupt; diagnostics and passive tracing remain
-                 * useful in that state.
-                 */
+                /* Active acquisition requires a connected interrupt. */
                 irqStatus = LecConnectInterrupt(devExt);
                 if (!NT_SUCCESS(irqStatus)) {
-                    LecTrace(
-                        "START_DEVICE: continuing without connected IRQ: 0x%08X\n",
+                    LecTrace("START_DEVICE: IRQ unavailable, rejecting start: 0x%08X\n",
                         irqStatus);
+                    LecQuiesceDeferredWork(devExt);
+                    LecUnmapBars(devExt);
+                    status = irqStatus;
                 }
-
-                LecEnableInterfaces(devExt);
+                else {
+                    devExt->Started = TRUE;
+                    LecSetIoctlAdmission(devExt, TRUE);
+                    LecEnableInterfaces(devExt);
+                }
             }
         }
 
         Irp->IoStatus.Status = status;
+        IoReleaseRemoveLock(&devExt->RemoveLock, Irp);
+        IoCompleteRequest(Irp, IO_NO_INCREMENT);
+        return status;
+
+    case IRP_MN_QUERY_STOP_DEVICE:
+    case IRP_MN_QUERY_REMOVE_DEVICE:
+        LecSetIoctlAdmission(devExt, FALSE);
+        LecDrainIoctls(devExt);
+        status = LecForwardAndWait(devExt, Irp);
+        if (!NT_SUCCESS(status) && devExt->Started && !devExt->Removed) {
+            LecSetIoctlAdmission(devExt, TRUE);
+        }
+        Irp->IoStatus.Status = status;
+        IoReleaseRemoveLock(&devExt->RemoveLock, Irp);
+        IoCompleteRequest(Irp, IO_NO_INCREMENT);
+        return status;
+
+    case IRP_MN_CANCEL_STOP_DEVICE:
+    case IRP_MN_CANCEL_REMOVE_DEVICE:
+        status = LecForwardAndWait(devExt, Irp);
+        if (NT_SUCCESS(status) && devExt->Started && !devExt->Removed) {
+            LecSetIoctlAdmission(devExt, TRUE);
+        }
+        Irp->IoStatus.Status = status;
+        IoReleaseRemoveLock(&devExt->RemoveLock, Irp);
         IoCompleteRequest(Irp, IO_NO_INCREMENT);
         return status;
 
     case IRP_MN_STOP_DEVICE:
-        devExt->Started = FALSE;
+        LecSetIoctlAdmission(devExt, FALSE);
         LecDisableInterfaces(devExt);
-        LecDisconnectInterrupt(devExt);
+        LecDrainIoctls(devExt);
+        LecQuiesceDeferredWork(devExt);
+        devExt->Started = FALSE;
         LecReleaseLegacyEvents(devExt);
         LecReleaseAllTransfers(devExt);
         LecUnmapBars(devExt);
-        IoSkipCurrentIrpStackLocation(Irp);
-        return IoCallDriver(devExt->LowerDeviceObject, Irp);
+        return LecForwardLockedIrp(devExt, Irp, FALSE);
 
     case IRP_MN_SURPRISE_REMOVAL:
-        devExt->Started = FALSE;
+        LecSetIoctlAdmission(devExt, FALSE);
         LecDisableInterfaces(devExt);
-        LecDisconnectInterrupt(devExt);
+        LecDrainIoctls(devExt);
+        LecQuiesceDeferredWork(devExt);
+        devExt->Started = FALSE;
         LecReleaseLegacyEvents(devExt);
         LecReleaseAllTransfers(devExt);
         LecUnmapBars(devExt);
-        IoSkipCurrentIrpStackLocation(Irp);
-        return IoCallDriver(devExt->LowerDeviceObject, Irp);
+        return LecForwardLockedIrp(devExt, Irp, FALSE);
 
     case IRP_MN_REMOVE_DEVICE:
         devExt->Removed = TRUE;
-        devExt->Started = FALSE;
-
+        LecSetIoctlAdmission(devExt, FALSE);
         LecDisableInterfaces(devExt);
-        LecDisconnectInterrupt(devExt);
+        LecDrainIoctls(devExt);
+        LecQuiesceDeferredWork(devExt);
+        devExt->Started = FALSE;
+        status = LecForwardAndWait(devExt, Irp);
+        IoReleaseRemoveLockAndWait(&devExt->RemoveLock, Irp);
         LecReleaseLegacyEvents(devExt);
         LecReleaseAllTransfers(devExt);
         LecUnmapBars(devExt);
-
-        IoSkipCurrentIrpStackLocation(Irp);
-        status = IoCallDriver(devExt->LowerDeviceObject, Irp);
 
         if (devExt->SymbolicLinkCreated) {
             UNICODE_STRING dosName;
@@ -575,12 +553,13 @@ LecS65Pnp(
         }
 
         IoDetachDevice(devExt->LowerDeviceObject);
+        Irp->IoStatus.Status = status;
+        IoCompleteRequest(Irp, IO_NO_INCREMENT);
         IoDeleteDevice(DeviceObject);
         return status;
 
     default:
-        IoSkipCurrentIrpStackLocation(Irp);
-        return IoCallDriver(devExt->LowerDeviceObject, Irp);
+        return LecForwardLockedIrp(devExt, Irp, FALSE);
     }
 }
 
@@ -594,12 +573,20 @@ LecS65Power(
         (PLECS65_DEVICE_EXTENSION)DeviceObject->DeviceExtension;
     PIO_STACK_LOCATION stack = IoGetCurrentIrpStackLocation(Irp);
 
+    NTSTATUS status = IoAcquireRemoveLock(&devExt->RemoveLock, Irp);
+    if (!NT_SUCCESS(status)) {
+        PoStartNextPowerIrp(Irp);
+        Irp->IoStatus.Status = status;
+        Irp->IoStatus.Information = 0;
+        IoCompleteRequest(Irp, IO_NO_INCREMENT);
+        return status;
+    }
+
     LecTrace("POWER: minor=0x%02X type=%u state=%u\n",
         stack->MinorFunction,
         stack->Parameters.Power.Type,
         stack->Parameters.Power.State.SystemState);
 
     PoStartNextPowerIrp(Irp);
-    IoSkipCurrentIrpStackLocation(Irp);
-    return PoCallDriver(devExt->LowerDeviceObject, Irp);
+    return LecForwardLockedIrp(devExt, Irp, TRUE);
 }

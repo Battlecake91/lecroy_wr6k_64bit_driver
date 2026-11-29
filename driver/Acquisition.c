@@ -871,3 +871,22 @@ LecDisconnectInterrupt(
         LecTrace("IRQ disconnected\n");
     }
 }
+
+VOID
+LecQuiesceDeferredWork(_Inout_ PLECS65_DEVICE_EXTENSION DevExt)
+{
+    /* Caller has closed IOCTL admission and drained admitted requests. */
+    LecDisconnectInterrupt(DevExt);
+    (VOID)KeRemoveQueueDpc(&DevExt->InterruptDpc);
+    KeFlushQueuedDpcs();
+    /* The legacy timer has no associated DPC. */
+    if (DevExt->LegacyTimerInitialized) {
+        (VOID)KeCancelTimer(&DevExt->LegacyTimer);
+        DevExt->LegacyTimerInitialized = FALSE;
+        DevExt->LegacyTimerStartTime.QuadPart = 0;
+        DevExt->LegacyTimerDurationMs = 0;
+    }
+    DevExt->LegacyMamShadowInitialized = FALSE;
+    DevExt->LegacyMamSeqShadowInitialized = FALSE;
+    DevExt->LegacySpiInitialized = FALSE;
+}

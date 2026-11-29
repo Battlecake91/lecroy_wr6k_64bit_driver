@@ -137,6 +137,9 @@ LecS65AddDevice(
 
     devExt = (PLECS65_DEVICE_EXTENSION)deviceObject->DeviceExtension;
     RtlZeroMemory(devExt, sizeof(*devExt));
+    IoInitializeRemoveLock(&devExt->RemoveLock, LECS65_TAG, 0, 0);
+    KeInitializeSpinLock(&devExt->IoAdmissionLock);
+    KeInitializeEvent(&devExt->IoIdleEvent, NotificationEvent, TRUE);
     /* Original BAR0 ERRM register wrapper starts with cached 0xFFFFFFFF. */
     devExt->LegacyErrmShadow = (LONG)0xFFFFFFFFUL;
     KeInitializeMutex(&devExt->DallasMutex, 0);
@@ -211,25 +214,73 @@ LecS65Unload(
     LecTrace("Unload\n");
 }
 
+BOOLEAN
+LecEnterIoctl(_Inout_ PLECS65_DEVICE_EXTENSION DevExt)
+{
+    KIRQL irql;
+    BOOLEAN accepted;
+    KeAcquireSpinLock(&DevExt->IoAdmissionLock, &irql);
+    accepted = DevExt->AcceptIoctls;
+    if (accepted && DevExt->ActiveIoctls++ == 0) {
+        KeClearEvent(&DevExt->IoIdleEvent);
+    }
+    KeReleaseSpinLock(&DevExt->IoAdmissionLock, irql);
+    return accepted;
+}
+
+VOID
+LecLeaveIoctl(_Inout_ PLECS65_DEVICE_EXTENSION DevExt)
+{
+    KIRQL irql;
+    KeAcquireSpinLock(&DevExt->IoAdmissionLock, &irql);
+    NT_ASSERT(DevExt->ActiveIoctls != 0);
+    if (--DevExt->ActiveIoctls == 0) {
+        KeSetEvent(&DevExt->IoIdleEvent, IO_NO_INCREMENT, FALSE);
+    }
+    KeReleaseSpinLock(&DevExt->IoAdmissionLock, irql);
+}
+
+VOID
+LecSetIoctlAdmission(_Inout_ PLECS65_DEVICE_EXTENSION DevExt, _In_ BOOLEAN Enable)
+{
+    KIRQL irql;
+    KeAcquireSpinLock(&DevExt->IoAdmissionLock, &irql);
+    DevExt->AcceptIoctls = Enable;
+    KeReleaseSpinLock(&DevExt->IoAdmissionLock, irql);
+}
+
+VOID
+LecDrainIoctls(_Inout_ PLECS65_DEVICE_EXTENSION DevExt)
+{
+    (VOID)KeWaitForSingleObject(
+        &DevExt->IoIdleEvent, Executive, KernelMode, FALSE, NULL);
+}
+
 NTSTATUS
 LecS65PassThrough(
     _In_ PDEVICE_OBJECT DeviceObject,
     _Inout_ PIRP Irp
     )
 {
-    PLECS65_DEVICE_EXTENSION devExt;
-
-    devExt = (PLECS65_DEVICE_EXTENSION)DeviceObject->DeviceExtension;
+    PLECS65_DEVICE_EXTENSION devExt =
+        (PLECS65_DEVICE_EXTENSION)DeviceObject->DeviceExtension;
+    NTSTATUS status = IoAcquireRemoveLock(&devExt->RemoveLock, Irp);
+    if (!NT_SUCCESS(status)) {
+        Irp->IoStatus.Status = status;
+        Irp->IoStatus.Information = 0;
+        IoCompleteRequest(Irp, IO_NO_INCREMENT);
+        return status;
+    }
 
     if (devExt->LowerDeviceObject == NULL) {
+        IoReleaseRemoveLock(&devExt->RemoveLock, Irp);
         Irp->IoStatus.Status = STATUS_INVALID_DEVICE_STATE;
         Irp->IoStatus.Information = 0;
         IoCompleteRequest(Irp, IO_NO_INCREMENT);
         return STATUS_INVALID_DEVICE_STATE;
     }
 
-    IoSkipCurrentIrpStackLocation(Irp);
-    return IoCallDriver(devExt->LowerDeviceObject, Irp);
+    return LecForwardLockedIrp(devExt, Irp, FALSE);
 }
 
 NTSTATUS
@@ -240,7 +291,16 @@ LecS65Create(
 {
     PLECS65_DEVICE_EXTENSION devExt =
         (PLECS65_DEVICE_EXTENSION)DeviceObject->DeviceExtension;
-    LONGLONG count = InterlockedIncrement64(&devExt->CreateCount);
+    LONGLONG count;
+    NTSTATUS status = IoAcquireRemoveLock(&devExt->RemoveLock, Irp);
+    if (!NT_SUCCESS(status)) {
+        Irp->IoStatus.Status = status;
+        Irp->IoStatus.Information = 0;
+        IoCompleteRequest(Irp, IO_NO_INCREMENT);
+        return status;
+    }
+
+    count = InterlockedIncrement64(&devExt->CreateCount);
 
     LecTrace("CREATE: pid=%p requestor=%s started=%u count=%lld\n",
         PsGetCurrentProcessId(),
@@ -248,10 +308,12 @@ LecS65Create(
         devExt->Started,
         count);
 
-    Irp->IoStatus.Status = devExt->Removed ? STATUS_DELETE_PENDING : STATUS_SUCCESS;
+    status = devExt->Removed ? STATUS_DELETE_PENDING : STATUS_SUCCESS;
+    Irp->IoStatus.Status = status;
     Irp->IoStatus.Information = 0;
+    IoReleaseRemoveLock(&devExt->RemoveLock, Irp);
     IoCompleteRequest(Irp, IO_NO_INCREMENT);
-    return Irp->IoStatus.Status;
+    return status;
 }
 
 NTSTATUS
@@ -262,7 +324,16 @@ LecS65Close(
 {
     PLECS65_DEVICE_EXTENSION devExt =
         (PLECS65_DEVICE_EXTENSION)DeviceObject->DeviceExtension;
-    LONGLONG count = InterlockedIncrement64(&devExt->CloseCount);
+    LONGLONG count;
+    NTSTATUS status = IoAcquireRemoveLock(&devExt->RemoveLock, Irp);
+    if (!NT_SUCCESS(status)) {
+        Irp->IoStatus.Status = status;
+        Irp->IoStatus.Information = 0;
+        IoCompleteRequest(Irp, IO_NO_INCREMENT);
+        return status;
+    }
+
+    count = InterlockedIncrement64(&devExt->CloseCount);
 
     LecTrace("CLOSE: pid=%p count=%lld\n", PsGetCurrentProcessId(), count);
 
@@ -275,6 +346,7 @@ LecS65Close(
 
     Irp->IoStatus.Status = STATUS_SUCCESS;
     Irp->IoStatus.Information = 0;
+    IoReleaseRemoveLock(&devExt->RemoveLock, Irp);
     IoCompleteRequest(Irp, IO_NO_INCREMENT);
     return STATUS_SUCCESS;
 }

@@ -62,7 +62,9 @@ Keep this section limited to the latest verified state. Replace obsolete values 
 - Preferred functional source reference is September 30 commit
   `27fcb8c50ed7fb6a8dedc82800ffe382da17f689`; exact installed identity
   remains to be verified. The experimental branch is evidence only.
-  No source restoration or active test is authorized by this status.
+  Owner approved bounded recovery implementation on 2026-11-30.
+  Active source branch: `recovery/september-prototype`.
+  See `docs/prototype-recovery-status.md`. No live test is authorized.
 - Suspend/resume is a separate unresolved workstream: live PCI Command
   and BAR assignments were lost despite reported D0. Confirm decode and
   resource correspondence before MMIO after resume.
@@ -102,10 +104,9 @@ These constraints remain until explicitly superseded by better evidence and an o
 This section contains only work that is currently relevant across workstreams.
 
 Current project-wide decision:
-- Recover the September functional baseline and identify the smallest
-  necessary safety/correctness changes using the recovery ledger. Do not
-  start implementation or further hardware tests before the evidence-based
-  integration plan is reviewed by the owner. Defer unrelated work.
+- Implement the owner-approved recovery ledger scope on the September
+  tree. Intermediate source is offline only; no installation or hardware
+  tests without fresh owner approval. Defer unrelated work.
 
 Deliberately deferred:
 - Dallas WRITE support until disposable/recoverable hardware is available.
