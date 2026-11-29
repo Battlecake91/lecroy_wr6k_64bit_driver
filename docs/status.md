@@ -91,9 +91,16 @@
   PDB: `212FE9C1F124F8A9A85B35AC4261B60F6818081DA5515587B5C3F579CEF5E6FE`.
   The signer reported 855 functional tests and 66,000 stress iterations
   in the existing manifest contract. No rebuild or installation occurred.
-  The existing runtime GUI launcher explicitly rejects a shared limit
-  other than one; a separately reviewed two-admission capture mode and
-  fresh owner authorization are required before any live use. It is not expected to complete ordinary startup or regular
+  The owner subsequently confirmed physical isolation of the productive
+  x86 disk and authorized one installation of version 0.2026.1129.1 and
+  one GUI startup with at most two shared MAM/MTT admissions. The launcher
+  retains its ordinary one-admission requirement and adds an explicit
+  GUI-only exception pinned to the signed Batch 34 manifest and SYS above.
+  A source contract was added; local validation remains pending.
+  Installation is a separate capture step; verify the new device binding
+  and PCI baseline before invoking the GUI. No deliberate Single action,
+  retry, reboot or additional DMA admission is authorized by this step.
+  No live operation has yet been performed on this candidate. It is not expected to complete ordinary startup or regular
   acquisition. No installation, signing or active GO-budget change has
   been authorized; existing runtime launchers still require limit one.
   These are leads, not attribution of the current failure. The current
