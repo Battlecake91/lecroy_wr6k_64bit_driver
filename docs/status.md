@@ -290,19 +290,31 @@
   Six further MAM denials (four 21,504-byte, two 3,072-byte)
   occurred at 18:56:30.472–18:56:30.510 UTC.
   No quarantine or DMA timeout is evident in the supplied summary.
-  The earlier PowerShell size histogram used a greedy, case-insensitive
-  regex that can match firstBytes instead of bytes in MAM entries;
-  do not use it as a transfer-size distribution. Recompute offline
-  with an anchored field match. The reported waveform anomaly remains
+  The corrected kernel histogram confirms 1,524 MAM transfers of
+  21,504 bytes, 267 MAM transfers of 3,072 bytes and 257 MTT transfers
+  of 1,024 bytes. Native summary independently reports 1,791 successful
+  CFDC2138 calls, six STATUS_DEVICE_BUSY CFDC2138 calls, and 258
+  family-1 opcode-0x51 calls with NTSTATUS success; protocol results
+  must be distinguished from transport NTSTATUS. No transfer size
+  should be inferred from firstBytes. The reported native summary
+  contains no waveform observer or sample-content validation. The reported waveform anomaly remains
   unresolved and must not be attributed to the budget alone.
   The process inventory showed no XStream, trace launcher or DebugView
   process remaining; outer result.json was not present in the supplied
   output. The fixed capture interval is a plausible explanation for
   the prolonged PowerShell wait, but the final collector metadata is
-  still required. Private evidence: Batch36-XStreamGui-01.
+  still required. The follow-up summary explicitly reported
+  capture-worker.result.json missing; outer result contents were
+  not shown. This is not a certified collector PASS.
+  Private evidence: Batch36-XStreamGui-01.
   One startup authorization consumed. No retry or further hardware
-  actions authorized. Inspect corrected size histogram, native
-  metadata and collector finalization before selecting the next test.
+  actions authorized. A longer bounded qualification with a known
+  input signal is the proposed next experiment, rather than
+  additional small budget increments. Current MTT source and
+  package contracts require a positive shared limit; do not remove
+  that contract or alter mapping/timeout/quarantine semantics without
+  explicit review. Collect existing finalization metadata and
+  distinguish protocol status from transport status before live work.
   No retry, reboot or deliberate Single action is authorized.
   Preserve all WDM mapping, completion and unknown-active quarantine
   checks. Full initialization and waveform correctness remain unproven.
