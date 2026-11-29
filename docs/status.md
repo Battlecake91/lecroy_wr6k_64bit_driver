@@ -2,12 +2,31 @@
 
 ## XStream acquisition restoration
 
-- A passive check found an intervening S3 sleep/wake after the healthy
-  cold-boot run. The current no-resume acquisition prerequisite fails.
-  The one-shot Single test is prepared but remains pending a healthy
-  baseline and owner approval. Synthetic close/termination tests
-  reproduced missing-footer cases and verified the hardened tracer.
-  See the [Batch 33 findings and test](handoffs/batch-33-xstream-com-timeout-causality.md#native-trace-finalization-investigation).
+- On 2026-11-29 the owner reported an XStream fatal initialization dialog:
+  `CAAcqDescBuilder::Init`, `FAILED to Initialize Memory! NumSeg: 40`,
+  description `Timebase Descriptor`. The application reported a minidump;
+  its contents and the current run's IOCTL sequence have not been inspected.
+  The owner supplied a passive Windows snapshot: full boot at 13:49:12
+  local time (BootType 0), latest wake at 13:37:06 before that boot,
+  unchanged `oem109.inf` / version / SYS hash, running service and PCI
+  device OK, automatic standby timeout zero, Verifier flags zero and
+  test-signing enabled. The screenshot is timestamped 14:42:24.
+  The snapshot found no XStream process at its sampling time; its exact
+  relationship to the failed launch is unknown. Live PCI decode, BAR
+  contents, MAM admission and DMA completion remain unverified.
+- The identical fatal summary was previously traced to a rejected MAM
+  request in trace 230317 and to a rejected MTT request after successful
+  MAM in trace 235712. The error disappeared in trace 000706 when the
+  then-current MTT path was enabled. See [historical runtime evidence](runtime-trace.md#trace-230317-caacqdescbuilder-reaches-the-gated-cfdc2138-path).
+  These are leads, not attribution of the current failure. The current
+  one-launch limit and disabled MTT path remain unchanged; do not restore
+  legacy PFN DMA or assume an unused FDO admission. Prioritize offline
+  analysis of existing crash evidence before an authorized captured
+  startup. The prepared Single experiment is deferred until normal
+  initialization and a healthy hardware baseline are confirmed.
+- Synthetic close/termination tests reproduced missing-footer cases and
+  verified the hardened tracer. See the
+  [Batch 33 findings and test](handoffs/batch-33-xstream-com-timeout-causality.md#native-trace-finalization-investigation).
 
 - The post-resume snapshot before the cold boot found `1570:0005` in PCI configuration
   space, with Command `0x0000`, Memory Space Enable clear and BAR0–BAR2
