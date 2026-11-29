@@ -170,16 +170,22 @@
   SYS `A2D69BB5A61CB4A7CF5462A0E380AECDE90F689815708BA14E6701AC43F8CF10`;
   PDB `8122F6D940CC5455EB716D995A6C7A9D8BA7372CEFC7910C1E41BB7378B58C95`.
   Release PDB RSDS GUID 57A97B24-EFA8-4155-970F-729A3DD576FB, age 1.
-  No installation or hardware test of Batch 35 has occurred.
   The owner confirmed the productive x86 disk remains physically
   disconnected and authorized one installation of the exact signed
   Batch 35 candidate and one captured GUI startup with at most 16
   shared MAM/MTT admissions. The consumed Batch 34 GUI exception has
   been replaced by the exact signed Batch 35 manifest/SYS pins and
   authorization ID B35-XSTREAM-GUI-01. The ordinary one-admission
-  requirement remains unchanged. Local launcher source-contract
-  validation and installation are pending; verify the live PCI
-  baseline again before startup. No reboot, retry or deliberate
+  requirement remains unchanged. Local source contracts passed 80/80
+  at launcher commit `8ac48093`. The authorized installation completed
+  at 2026-11-29T17:33:41.3564440Z with one capture, one installation,
+  zero PnP restart, no-launch and XStream invocations. Windows bound
+  `oem111.inf`, version `0.2026.1129.2`, to the stable PCI instance;
+  device OK/problem 0, service running and System32 SYS hash matched
+  the signed candidate. Evidence: private `Batch35-InstallWithCapture-01`.
+  The repeated console transcript represents the same single installation.
+  Live PCI and register preflight and actual Batch 35 DMA results
+  remain pending; the FDO admission count is unmeasured. No reboot, retry or deliberate
   Single action is authorized. Limit 16 is a qualification budget,
   not a full-startup guarantee.
   Preserve WDM mapping, completion and unknown-active quarantine.
