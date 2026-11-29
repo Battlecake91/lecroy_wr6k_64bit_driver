@@ -322,8 +322,17 @@
   worker-sidecar checks remain. The hardware-free high-volume test
   `tests/dry/test-capture-high-volume.ps1` uses the actual worker
   functions and verifies 150,000 synthetic lines, stderr, final logs
-  and stage metadata. Windows execution and existing launcher mock
-  regression remain pending; the change is not yet a verified fix.
+  and stage metadata. The owner executed the high-volume test
+  successfully under Windows PowerShell 5.1 at commit `72fa6176`.
+  Exact output validation passed for 150,000 lines / 15,750,000 bytes
+  and stderr. Native process wait took approximately 1.29 seconds;
+  worker completion followed the wait return by approximately 220 ms.
+  Exit code 0, no timeout or drain timeout, job assigned, process
+  tree closed; all six required finalization stage markers present.
+  Worker COMPLETED at 2026-11-29T19:18:16.7104636Z.
+  Existing launcher mock regression and real DebugView qualification
+  remain pending; this synthetic PASS does not prove the original
+  live finalization failure is fixed.
   The native runner hash changes; do not reuse old runner pins
   for subsequent hardware preflight or live experiments.
   Private evidence: Batch36-XStreamGui-01.
