@@ -112,11 +112,23 @@
   clear, DATA set) were returned as four-byte replies. The current
   PCI decode and bounded register health checks passed. The FDO
   admission count and actual Batch 34 DMA completion remain unmeasured.
-  Private evidence: `Batch34-HardwarePreflight-01`. The remaining authorization is one captured normal GUI
-  startup, not a deliberate Single action, reboot, retry or additional
-  admission. The two-admission candidate is for qualification, not
-  ordinary startup or sustained acquisition. Preserve the shared
-  limit, Windows DMA mapping and unknown-active quarantine.
+  Private evidence: `Batch34-HardwarePreflight-01`.
+- Batch 34 captured GUI attempt B34-XSTREAM-GUI-01 began at
+  2026-11-29T17:05:42.2194035Z; passive preflight and kernel capture
+  readiness passed. The owner reported failure when triggering started
+  (whether automatic or operator initiated is not yet established).
+  Screenshot at 18:06:13 local shows `CAAcqDescBuilder::Init`,
+  `FAILED to Initialize Memory! NumSeg: 40`, now described as
+  `Segment Descriptor` rather than the earlier `Timebase Descriptor`.
+  XStream wrote LecMiniDump145.dmp. The capture classifier reported
+  UNKNOWN_TERMINATION; the final kernel collector result and individual
+  IOCTL/transaction results have not yet been supplied. This changed
+  descriptor label suggests a later initialization boundary, but neither
+  successful MTT nor shared admission-limit exhaustion is proven.
+  Analyze the existing private capture in Batch34-XStreamGui-01 before
+  changing source or requesting a further run. The one startup
+  authorization is consumed. Do not restart or trigger again.
+  Preserve the shared limit, WDM mappings and unknown-active quarantine.
 - Synthetic close/termination tests reproduced missing-footer cases and
   verified the hardened tracer. See the
   [Batch 33 findings and test](handoffs/batch-33-xstream-com-timeout-causality.md#native-trace-finalization-investigation).
