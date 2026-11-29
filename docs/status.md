@@ -348,8 +348,21 @@
   age 1. UnsignedValidationOnly manifest SHA-256:
   `19319A62A15E284A98CCE54346B02522882C142F75AAB7CC92393EDB550A3ABE`.
   The larger finite budget is intended for controlled qualification,
-  not a production safety claim. Signing and live authorization
-  remain pending; the consumed Batch 36 exception is unchanged.
+  not a production safety claim. Offline signing subsequently passed:
+  frozen source validation, INF, SYS/CAT Authenticode, catalog
+  membership and matching SYS/PDB. The signer confirmed 856 functional
+  tests and 66,000 stress iterations. Expected Microsoft kernel-policy
+  rejection of the local test certificate; signatures not timestamped.
+  Signed manifest SHA-256:
+  `A2F094A246D014231DEF896E7BB6F67FA3314E928AD0EEEB35C3189A593E4D89`.
+  Signed artifacts SHA-256:
+  INF `D3BF7CF1487A53DF5F2673A98B86ED35A67E4D569BA204BB71810990D4AC7574`;
+  CAT `36033BCC6100BBA216FE3F66FE23601E98C637DBFB3B442DB7B26DC0CFA40B9F`;
+  SYS `E674683582D202D2362AC28F5B79400A95FEE449EA98FCD4EC07958B6A0ADB76`;
+  PDB `2ACCF94263C73E16E065D409C73D22BDC4553FE2BD5FF0FB3B67947259C383D8`.
+  Private package: Batch37-SignedCandidate-01.
+  Installation and live authorization remain pending; the consumed
+  Batch 36 exception is unchanged.
   Real DebugView finalization and full launcher mock qualification
   remain open. Use a known input stimulus to assess waveform fidelity.
   Private evidence: Batch36-XStreamGui-01.
