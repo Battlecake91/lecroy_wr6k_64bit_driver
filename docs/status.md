@@ -397,8 +397,33 @@
   failure is UI dispatch, a blocked request, protocol-level rejection,
   budget exhaustion or another cause from existing trace metadata.
   Treat the one GUI authorization as consumed; no retry authorized.
-  Real DebugView finalization and full launcher mock qualification
-  remain open. Use a known input stimulus to assess waveform fidelity.
+  Batch 37 kernel summary subsequently reported 22,627 successful
+  WDM-v3 DMA transactions, all completed=1, released=1,
+  quarantined=0, status=0. MAM: 16,740 x 21,504 bytes,
+  2,824 x 3,072 bytes, 120 x 167,936 bytes, 64 x 1,024 bytes,
+  39 x 33,792 bytes; MTT: 2,840 x 1,024 bytes.
+  Native counts agree (19,787 CFDC2138 and 2,840 family-1
+  opcode-0x51 calls with NTSTATUS success). No recorded DMA
+  failure or budget denial; last admission 22627/100000 at
+  20:20:38.373 UTC. Transport success is not firmware response
+  success or sample-content validation. Channel control failure
+  therefore cannot be attributed to exhaustion of this budget.
+  XStream target exited at 20:22:11.193 UTC, exit code 0, not
+  launcher-terminated, footer absent, parent flush succeeded.
+  Runner FAIL at 20:22:41.5290781 UTC because the offline
+  classifier exceeded its 30-second deadline; classification null.
+  DebugView native wait returned at 20:27:30.6143260 UTC after
+  660 seconds. Job-close, both stream drains, snapshot and disposal
+  completed by 20:27:30.7242581 UTC; no worker result supplied,
+  outer result.json empty and final PowerShell metadata absent in
+  supplied snapshot. Completion may have still been pending at
+  that observation; obtain final file inventory before diagnosing
+  a further hang. Real high-volume finalization and full launcher
+  mock qualification remain open.
+  Next: analyze packed CFDC2110 command/response headers, protocol
+  status, command timing and final request sequence offline.
+  Do not increase the DMA budget or change the driver until this
+  evidence is understood. Known input stimulus remains unspecified.
   Private evidence: Batch36-XStreamGui-01.
   One startup authorization consumed. No retry or further hardware
   actions authorized. A longer bounded qualification with a known
