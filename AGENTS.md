@@ -31,26 +31,22 @@ Keep this section limited to the latest verified state. Replace obsolete values 
 - XStream on x64 has demonstrated real waveform acquisition and normal oscilloscope operation for the already-tested acquisition controls.
 - Last established real-PCI safe ABI baseline: 9/9 PASS.
 - Last established hardware regression milestone: 11/11 PASS.
-- The current x64 test package is `oem109.inf`, version `0.2026.1126.1`, with
-  loaded SYS SHA-256
-  `6596BF9F486DABE2A3D1CF36AE8906DB24663381D724B85CB42C34777F3D3D75`.
-  It has `MamLaunchLimit=1`. Batch 31 installed it once; R0 9/9 and R1 2/2
-  passed with per-command evidence. This does not authorize XStream, acquisition,
-  or another MAM launch. See `docs/status.md` and the Batch 31 handoff.
+- The current x64 test package is `oem110.inf`, version `0.2026.1129.1`,
+  with System32 SYS SHA-256
+  `B28F73B1C4BA18491559A2EB00AB925AC15AD1DAB2C990F595DDFF5280F77262`.
+  Batch 34 installed it once; device OK/problem 0 and service running.
+  WDM-v3 MAM and bounded MTT are enabled with a shared cumulative
+  two-admission limit per FDO; actual remaining admissions are unmeasured.
+  See `docs/status.md` for qualification state and authorization.
 - A hardened native source implementation of legacy `SetOneRegister` IOCTL `0x0022303C` is present in the merged development revision. Debug and Release x64 builds are verified; loading and hardware behavior are not.
 - The original 43-entry legacy register list and the query/set record ABI are understood well enough for the current native implementation.
-- The WDM-v3 one-channel MAM path has demonstrated a bounded 3,072-byte
-  transfer with physical IRQ/DPC completion and normal mapping retirement.
-  The installed candidate has a cumulative one-launch-per-FDO limit; its
-  remaining count is not measured.
-- A full cold boot restored PCI decode and normal XStream GUI startup on
-  the unchanged installed candidate. Dallas reads and early event setup
-  succeeded with the GUI in Stop. No acquisition transition, waveform,
-  MAM request or limit denial was observed. A subsequent S3 interval
-  invalidated that baseline. The next functional milestone is one
-  separately authorized Single acquisition after restoring and verifying
-  the healthy baseline. Keep existing DMA protections and the MTT gate.
-  See the Batch 33 handoff and `docs/status.md`.
+- An earlier WDM-v3 one-channel MAM candidate demonstrated a bounded
+  3,072-byte transfer with physical IRQ/DPC completion and normal mapping
+  retirement. Batch 34 MTT and repeated transfers remain unqualified.
+- Restore normal XStream initialization before pursuing Single acquisition.
+  The current candidate requires live PCI/BAR preflight before one
+  authorized captured GUI startup; preserve all DMA protections.
+  See `docs/status.md` and the Batch 33 handoff for the health procedure.
 - Suspend/resume is a separate unresolved workstream: live PCI Command
   and BAR assignments were lost despite reported D0. Confirm decode and
   resource correspondence before MMIO after resume.
