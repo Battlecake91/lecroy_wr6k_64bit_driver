@@ -229,8 +229,23 @@
   `CD09155A555B2D566E264E5F4B5DFA128602BBB03487E3BC6E952ED8A72374EE`.
   The finite budget was chosen from the historical prototype's
   1,261 MAM and 114 MTT requests, not from proven current startup
-  requirements. Signing, installation and live qualification remain
-  pending; no Batch 36 hardware authorization has been granted. Preserve all
+  requirements. The owner subsequently authorized offline signing;
+  Batch36-SignedCandidate-01 passed frozen source validation, INF
+  validation, SYS/CAT Authenticode, catalog membership and SYS/PDB
+  identity. The signer reported 856 functional tests and 66,000
+  stress iterations. Microsoft kernel policy rejected the local
+  test certificate as expected; signatures are not timestamped.
+  Signed manifest SHA-256:
+  `8CBFF6FA76D0972BC96DE88843BE39A3646CF48F87D13BAC79BFEFD84D911E9F`.
+  Signed artifact SHA-256:
+  INF `68B2C5A0329FAA23A041F083E8D748E1A2B351DF3C2E916F4DEF106E2D851472`;
+  CAT `49AC1F89CA687DC0625D83475BBF1DCAD89AC93C529A4639E3077A07BA3A729A`;
+  SYS `D60892A56826EF7B3AD5D0EC87A32AD26E8B950A6DDC25288112C17BE61B5717`;
+  PDB `A09CA1D58A8B1F795D84E380637C993D29D2B22C1E70231725EE141491B28494`.
+  Release PDB RSDS GUID E3E33ABD-E6A2-4085-9A1F-B0C0CE3F8E71, age 1.
+  Installation and live qualification remain pending. No Batch 36
+  hardware authorization has been granted. The consumed Batch 35
+  launcher exception must not be reused for Batch 36. Preserve all
   WDM mapping, completion and unknown-active quarantine checks.
 - Synthetic close/termination tests reproduced missing-footer cases and
   verified the hardened tracer. See the
