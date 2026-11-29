@@ -1,0 +1,102 @@
+# Prototype-first development contract
+
+Owner decision, 2026-11-29. Mandatory for every implementation chat, local
+agent and branch. This contract takes precedence over older implementation
+plans, milestone checklists and handoffs. Only the owner may explicitly
+approve a change of direction, scope or these rules. Existing safety
+constraints remain in force.
+
+## Non-negotiable rules
+
+1. The last functionally verified September x64 prototype is the source
+   base, not the November experimental driver. Freeze its exact driver/include
+   tree and retain an immutable reference. Do not merge the experimental
+   branch wholesale or use it as the restoration base.
+2. Preserve working behavior: acquisition, sample contents, timing,
+   channel settings, coupling, bandwidth, trigger, multichannel operation,
+   probe handling, IRQ/event semantics and normal relay behavior.
+   Do not replace working subsystems merely for elegance, coverage or
+   certification preparation.
+3. Every patch must identify a specific defect or necessary requirement,
+   evidence, affected symbols, the smallest justified change, potential
+   functional impact, focused test and rollback reference. A hypothesis
+   is not a proven root cause. No speculative MMIO or command replay.
+4. A necessary safety correction is not optional. Preserve safe DMA
+   mapping, page and object lifetime, uncertain-active quarantine,
+   admission and teardown constraints. Do not reactivate unsafe PFN-based
+   DMA or install a historical binary just to reproduce the baseline.
+   If a safety requirement conflicts with preserving function, stop,
+   explain the exact conflict and propose a bounded solution for owner review.
+5. Architecture changes, new workstreams, additional features, broadened
+   hardware admission and changes to this contract require explicit owner
+   approval. No implicit approval through a generic continuation request.
+6. Regression first: stop the affected live test if a new functional
+   regression appears. Preserve evidence; isolate or revert the responsible
+   patch in source without weakening safety. Return to the last accepted
+   state, not a newer unqualified state. No blind retries.
+7. At most two unsuccessful correction attempts for the same issue before
+   switching to evidence-based root-cause analysis. Never reset the counter
+   by renaming batches or chats. Report blocker, alternatives and required
+   owner decision if the evidence cannot distinguish them.
+8. Dry tests, ABI tests, DMA completion counts and successful GUI startup
+   are distinct evidence levels. None substitutes for known-signal waveform
+   fidelity and practical control behavior. Do not advance a feature's
+   qualification level without evidence. Do not market historical results
+   as current runtime capability.
+9. Keep owner interaction economical. Use existing traces and source first.
+   Combine related reviewed changes into a coherent milestone, then perform
+   one authorized functional regression; no repetitive install/sign/build
+   cycles for unrelated tiny changes. Reuse frozen tools and packages where
+   justified. Do not skip a required safety check. Stop on unexpected relays,
+   uncontrolled acquisition or other abnormal physical behavior.
+10. ChatGPT owns source work; local Codex is for necessary local execution
+    and narrowly scoped diagnosis. No competing writers, unattended changes,
+    automatic merges or bypassing tool restrictions. All live actions require
+    fresh scope-specific owner approval and the existing hardware preflight.
+11. Every handoff names the immutable reference, active branch, last accepted
+    state, outstanding regression, permitted task and stop criteria. Before
+    any new source branch starts, copy this contract and its AGENTS.md
+    enforcement rule into it. Never carry forward a superseded execution
+    authorization or use an old handoff as authority to change direction.
+
+## Required patch record
+
+- Baseline commit/tree and current accepted commit/tree.
+- Defect, supporting source/trace references and confidence level.
+- Exact affected files/symbols; preserved interfaces and behavior.
+- Proposed minimal correction and its safety dependencies.
+- Acceptance tests (offline and owner-approved physical where necessary).
+- Rollback/recovery path; result and unresolved limitations.
+
+## Acceptance matrix (milestone-level, not per tiny patch)
+
+Compare to the September reference under documented matching settings and
+known stimulus. Keep results PASS / FAIL / NOT TESTED, with evidence and
+revision. Record source-derived requirements separately from measured values.
+
+| Area | Acceptance |
+| --- | --- |
+| Startup | XStream initializes normally, no fatal dialogs or abnormal relay cycling |
+| Waveform | Known input amplitude, frequency, shape and time alignment match expectations; no stale, discontinuous or corrupt sample regions |
+| Controls | Channel enable, V/div, offset, coupling, bandwidth and timebase changes take effect and persist |
+| Trigger | Single, Auto and normal trigger modes behave as expected; no unintended reconfiguration per acquisition |
+| Acquisition | Repeated updates, relevant sample depths and tested two-channel/10-GS/s operation; compare rate at matching settings, tracing overhead accounted for |
+| Relays | Only expected switching for actual front-end changes, not repeated switching during unchanged acquisition |
+| ProBus | AP015 identification, reconnect, jaw indication and previously tested behavior |
+| Driver | Correct ABI, status/lengths, IRQ/event ordering, DMA mapping/lifetime, failure propagation and teardown contracts |
+| Diagnostics | Bounded capture, preserved private evidence, truthful classification; instrumentation must not substitute for normal-operation acceptance |
+
+Test values and tolerances must be specified before a live test, from the
+reference/known stimulus and scope settings. Unmeasured historical values
+are not invented. No unsafe replay of legacy commands or forced fault
+injection on the working scope. Physical tests are not authorized by this
+document.
+
+## Current execution order
+
+Use [the recovery evidence and transfer ledger](prototype-recovery-ledger.md).
+First pin the exact last owner-confirmed functional tree and private evidence.
+Then compare the later branch to it offline, classify changes, and review the
+minimal safe integration plan before any driver implementation. Only the
+owner may approve a new architecture. The experimental branch remains
+archived as evidence, not as the source for a wholesale merge.
