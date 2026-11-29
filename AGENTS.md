@@ -12,9 +12,22 @@ It is not a project history, changelog, investigation log, or handoff archive.
 - The repository is public. Do not commit proprietary LeCroy binaries, private traces, license data, raw Dallas EEPROM images, secrets, or other non-public artifacts.
 - New durable technical findings must be recorded in the appropriate canonical repository documentation.
 
-## 2. Project goal
+## 2. Project goal and mandatory development contract
 
-Develop a safe, maintainable Windows x64 replacement driver for the LeCroy WR6k acquisition hardware.
+Develop the functionally verified September x64 prototype into a safe,
+maintainable driver while preserving its working oscilloscope behavior.
+
+**Mandatory:** read and obey [the prototype-first development contract](docs/prototype-development-contract.md)
+and use [the recovery ledger](docs/prototype-recovery-ledger.md) for current work.
+These rules override previous development plans and handoffs. Only the owner
+may approve a change of direction, architecture, scope or these rules.
+No bulk merge of the November experimental branch into the prototype.
+Preserve safe DMA mapping and lifetime requirements; no unsafe fallback.
+Every source change needs a concrete defect/requirement and focused
+acceptance criteria. New regressions stop further live testing and take
+priority. Two unsuccessful correction attempts require root-cause analysis,
+not another speculative patch. Copy these rules onto any new source branch
+before coding. Dry/ABI/DMA success never substitutes for functional acceptance.
 
 Long-term release target:
 - normal installation without Windows test-signing mode;
@@ -43,15 +56,13 @@ Keep this section limited to the latest verified state. Replace obsolete values 
   work; waveform correctness remains unqualified. See `docs/status.md`.
 - A hardened native source implementation of legacy `SetOneRegister` IOCTL `0x0022303C` is present in the merged development revision. Debug and Release x64 builds are verified; loading and hardware behavior are not.
 - The original 43-entry legacy register list and the query/set record ABI are understood well enough for the current native implementation.
-- Batch 35 demonstrated 16 consecutive WDM-v3 DMA completions with
-  normal mapping retirement: two 3,072-byte MAM, twelve 21,504-byte
-  MAM and two 1,024-byte MTT. Two further MAM requests were denied by
-  the cumulative budget. Full initialization and waveform correctness
-  remain unqualified; see docs/status.md.
-- Restore normal XStream initialization before pursuing Single acquisition.
-  Further live experiments require fresh approval and PCI/BAR
-  preflight; preserve all DMA protections.
-  See `docs/status.md` and the Batch 33 handoff for the health procedure.
+- Batch 37 reported 22,627 successful DMA transactions but failed functional
+  qualification: unavailable channel settings, suspect waveform, repeated
+  relay switching on every acquisition. Further live work is stopped.
+- Preferred functional source reference is September 30 commit
+  `27fcb8c50ed7fb6a8dedc82800ffe382da17f689`; exact installed identity
+  remains to be verified. The experimental branch is evidence only.
+  No source restoration or active test is authorized by this status.
 - Suspend/resume is a separate unresolved workstream: live PCI Command
   and BAR assignments were lost despite reported D0. Confirm decode and
   resource correspondence before MMIO after resume.
@@ -91,7 +102,10 @@ These constraints remain until explicitly superseded by better evidence and an o
 This section contains only work that is currently relevant across workstreams.
 
 Current project-wide decision:
-- Prioritize safe PnP/remove/power and outstanding-I/O lifetime handling, including DMA, IRQ, DPC and timer quiescence, before expanding native hardware-write features. See `docs/legacy-x86-x64-gap-audit.md` for evidence and implementation order.
+- Recover the September functional baseline and identify the smallest
+  necessary safety/correctness changes using the recovery ledger. Do not
+  start implementation or further hardware tests before the evidence-based
+  integration plan is reviewed by the owner. Defer unrelated work.
 
 Deliberately deferred:
 - Dallas WRITE support until disposable/recoverable hardware is available.
@@ -183,7 +197,7 @@ Minimize context use without sacrificing correctness.
 At the start of a normal chat:
 1. Read `AGENTS.md`.
 2. Read only the topic-specific handoff explicitly named by the owner, if one is supplied.
-3. Read no other documentation automatically.
+3. Read the mandatory prototype-first development contract and recovery ledger. Read no other documentation automatically.
 
 For repository inspection:
 1. Prefer filename, symbol, or exact-text search.
