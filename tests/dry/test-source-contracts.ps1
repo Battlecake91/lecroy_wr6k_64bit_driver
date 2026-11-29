@@ -1004,12 +1004,12 @@ Test-Contract "diagnostic launcher keeps every active capture mode explicitly ga
     $diagnosticLauncherText -notmatch 'scan-devices|disable-device|enable-device|DeviceIoControl|CreateFile'
 }
 
-Test-Contract "Batch 35 sixteen-admission capture is pinned and GUI-only" {
-    $diagnosticLauncherText -match '\[switch\]\$AuthorizeBatch35SixteenAdmissionStartup' -and
-    $diagnosticLauncherText -match '\$AuthorizeBatch35SixteenAdmissionStartup -and -not \$xstreamGui' -and
-    $diagnosticLauncherText -match '072149E07D35065406AEFB50C3FBF1268AAB7E3C935206CE4D2A56ED123227DC' -and
-    $diagnosticLauncherText -match 'A2D69BB5A61CB4A7CF5462A0E380AECDE90F689815708BA14E6701AC43F8CF10' -and
-    $diagnosticLauncherText -match '(?s)if \(\$AuthorizeBatch35SixteenAdmissionStartup\) \{.*?Build.WdmV3MttDma -ne \$true.*?MamLaunchLimit -ne 16.*?B35-XSTREAM-GUI-01.*?elseif.*?MamLaunchLimit -ne 1'
+Test-Contract "Batch 36 2048-admission capture is pinned and GUI-only" {
+    $diagnosticLauncherText -match '\[switch\]\$AuthorizeBatch36Startup' -and
+    $diagnosticLauncherText -match '\$AuthorizeBatch36Startup -and -not \$xstreamGui' -and
+    $diagnosticLauncherText -match '8CBFF6FA76D0972BC96DE88843BE39A3646CF48F87D13BAC79BFEFD84D911E9F' -and
+    $diagnosticLauncherText -match 'D60892A56826EF7B3AD5D0EC87A32AD26E8B950A6DDC25288112C17BE61B5717' -and
+    $diagnosticLauncherText -match '(?s)if \(\$AuthorizeBatch36Startup\) \{.*?Build.WdmV3MttDma -ne \$true.*?MamLaunchLimit -ne 2048.*?B36-XSTREAM-GUI-01.*?elseif.*?MamLaunchLimit -ne 1'
 }
 
 Test-Contract "single-waveform runner observes automatic XStream data without Acquire" {
