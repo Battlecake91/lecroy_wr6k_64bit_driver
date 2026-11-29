@@ -361,8 +361,16 @@
   SYS `E674683582D202D2362AC28F5B79400A95FEE449EA98FCD4EC07958B6A0ADB76`;
   PDB `2ACCF94263C73E16E065D409C73D22BDC4553FE2BD5FF0FB3B67947259C383D8`.
   Private package: Batch37-SignedCandidate-01.
-  Installation and live authorization remain pending; the consumed
-  Batch 36 exception is unchanged.
+  The owner responded "los" to the explicitly enumerated Batch 37
+  scope; interpreted as approval for one installation and one
+  captured GUI session including Single and Auto trigger testing.
+  Productive x86 disk must remain physically disconnected; reconfirm
+  this condition at execution. No retry, reboot or unrelated live
+  action is authorized. The consumed Batch 36 exception was replaced
+  by the exact Batch 37 signed manifest and SYS pins, finite shared
+  100000-admission limit and B37-XSTREAM-GUI-01. The ordinary
+  one-admission rule remains unchanged. Local contract checks and
+  installation are pending.
   Real DebugView finalization and full launcher mock qualification
   remain open. Use a known input stimulus to assess waveform fidelity.
   Private evidence: Batch36-XStreamGui-01.
