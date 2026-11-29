@@ -171,10 +171,17 @@
   PDB `8122F6D940CC5455EB716D995A6C7A9D8BA7372CEFC7910C1E41BB7378B58C95`.
   Release PDB RSDS GUID 57A97B24-EFA8-4155-970F-729A3DD576FB, age 1.
   No installation or hardware test of Batch 35 has occurred.
-  The existing Batch 34 GUI exception remains pinned to its own
-  two-admission candidate; do not reuse it for Batch 35.
-  Limit 16 is a qualification budget, not a full-startup guarantee
-  or authorization for live use.
+  The owner confirmed the productive x86 disk remains physically
+  disconnected and authorized one installation of the exact signed
+  Batch 35 candidate and one captured GUI startup with at most 16
+  shared MAM/MTT admissions. The consumed Batch 34 GUI exception has
+  been replaced by the exact signed Batch 35 manifest/SYS pins and
+  authorization ID B35-XSTREAM-GUI-01. The ordinary one-admission
+  requirement remains unchanged. Local launcher source-contract
+  validation and installation are pending; verify the live PCI
+  baseline again before startup. No reboot, retry or deliberate
+  Single action is authorized. Limit 16 is a qualification budget,
+  not a full-startup guarantee.
   Preserve WDM mapping, completion and unknown-active quarantine.
 - Synthetic close/termination tests reproduced missing-footer cases and
   verified the hardened tracer. See the
