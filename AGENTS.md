@@ -39,27 +39,21 @@ Keep this section limited to the latest verified state. Replace obsolete values 
   or another MAM launch. See `docs/status.md` and the Batch 31 handoff.
 - A hardened native source implementation of legacy `SetOneRegister` IOCTL `0x0022303C` is present in the merged development revision. Debug and Release x64 builds are verified; loading and hardware behavior are not.
 - The original 43-entry legacy register list and the query/set record ABI are understood well enough for the current native implementation.
-- The one-channel `CFDC2124`/`CFDC2138` MAM request uses WDM-v3 DMA-logical
-  addresses and preserves the original register/completion sequence. One
-  bounded 16-byte transfer passed with physical IRQ/DPC evidence and normal
-  retirement on an earlier candidate. The installed `oem109.inf` candidate
-  allows at most one MAM launch. Batch 32 made one authorized XStream/COM
-  attempt: root activation succeeded, but the first `Acquisition` lookup ended
-  with RPC server unavailable (`0x800706BA`). Its private trace is partial,
-  contains no family-2 opcode `0x03` or direct `CFDC2138` call, and has no
-  footer. No explicit `Acquire()` or waveform was observed. Kernel capture
-  contains no `CFDC2138`/`MAMRGO` marker; no GO was observed, but the FDO-local
-  launch latch cannot be read, so do not retry or assume the limit is unused.
-  Batch 33 found the RPC time overlaps the possible 260-second launcher
-  deadline; launcher-induced failure is strongly plausible but not proven.
-  The versioned launcher now checks BCD and Verifier before capture.
-  The latest XStream attempt observed two servers during one COM activation.
-  The observer now detects that split before reading `Acquisition`.
-  The subsequent ordinary GUI run, without COM automation, stopped on
-  the first Dallas ROM-ID request after all-ones 1-Wire reads. A later PCI
-  snapshot showed memory decode disabled and zero BAR bases despite
-  reported D0. Confirm decode and BAR assignments before MMIO after resume.
-  See the Batch 32 and Batch 33 handoffs for evidence and the next test gate.
+- The WDM-v3 one-channel MAM path has demonstrated a bounded 3,072-byte
+  transfer with physical IRQ/DPC completion and normal mapping retirement.
+  The installed candidate has a cumulative one-launch-per-FDO limit; its
+  remaining count is not measured.
+- A full cold boot restored PCI decode and normal XStream GUI startup on
+  the unchanged installed candidate. Dallas reads and early event setup
+  succeeded with the GUI in Stop. No acquisition transition, waveform,
+  MAM request or limit denial was observed. A subsequent S3 interval
+  invalidated that baseline. The next functional milestone is one
+  separately authorized Single acquisition after restoring and verifying
+  the healthy baseline. Keep existing DMA protections and the MTT gate.
+  See the Batch 33 handoff and `docs/status.md`.
+- Suspend/resume is a separate unresolved workstream: live PCI Command
+  and BAR assignments were lost despite reported D0. Confirm decode and
+  resource correspondence before MMIO after resume.
 - Dallas WRITE `0x00223088` and serial FPGA/GPIO writer `0xCFDC2130` remain deliberately absent from the native driver.
 
 Detailed and rapidly changing test status belongs in `docs/status.md`, not in this file.
@@ -160,6 +154,7 @@ Treat this file as a bounded current-state document.
 Keep the implementation chat alive as long as practical and protect its context from analysis-heavy work.
 
 - The active implementation chat is the single writer for the current coding workstream.
+- The remote ChatGPT implementation chat owns source changes, builds, CI, test interpretation and documentation. Local Codex is reserved for necessary local diagnostics and execution of prepared tests, not parallel development. Prefer direct owner-operated commands when practical. Respect tool limitations and obtain fresh owner approval for active hardware experiments.
 - Its primary responsibilities are implementation, integration, documentation updates, test interpretation, and maintaining continuity of its own changes.
 - It should avoid performing deep reverse engineering, broad trace analysis, large binary inspection, or exploratory research when that work can be delegated to a separate analysis chat.
 - When analysis is needed, the implementation chat should formulate a narrow task describing:
