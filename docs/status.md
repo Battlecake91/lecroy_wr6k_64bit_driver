@@ -47,8 +47,14 @@
   It shares the existing cumulative MAM GO budget, requires a positive
   bound, rejects other MTT shapes, and is default-off. The build-only
   switch is `-WdmV3MttDma`; the package creation workflow does not expose
-  it. Source contracts were added. WDK build, hardware qualification and
-  a reviewed subsequent launch budget are still pending.
+  it. The owner compiled Release x64 on commit `f9da0187` with MAM,
+  MTT, PnP diagnostics and a shared limit of one: zero warnings and zero
+  errors. Source contracts initially passed 78/79; the failed global
+  call-count check had not included the additional MTT ownership path.
+  Its expected counts were corrected while keeping the path-specific
+  MTT contracts. The updated tests and build have not yet been run.
+  Hardware qualification and a reviewed subsequent launch budget are
+  still pending.
   These are leads, not attribution of the current failure. The current
   one-launch limit and disabled MTT path remain unchanged; do not restore
   legacy PFN DMA or assume an unused FDO admission. Prioritize offline
@@ -70,6 +76,12 @@
   See the [Single attempt and transport result](handoffs/batch-33-xstream-com-timeout-causality.md#single-attempt-stopped-during-gui-initialization).
   This capture does not identify the cause of the later owner-reported
   Timebase Descriptor failure.
+  The shared opcode-0x03 planner now also admits the observed 110-byte
+  command payload with the complete 10-byte companion record (128 bytes
+  total). The existing 112-byte payload remains accepted. Both retain
+  exact record type/signature/output framing, payload-derived send length
+  and the existing 10-second response timeout. Synthetic positive and
+  negative cases were added; no hardware replay or installation occurred.
 
 - The post-resume snapshot before the cold boot found `1570:0005` in PCI configuration
   space, with Command `0x0000`, Memory Space Enable clear and BAR0–BAR2
