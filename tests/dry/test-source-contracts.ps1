@@ -442,12 +442,12 @@ Test-Contract "uncertain DMA or mapping ownership is latched on every path" {
     $acquisitionText -match 'Transfer->DmaUnsafeToFree = TRUE' -and
     $acquisitionText -match 'LecQuarantineInterruptAdmission\(DevExt\)' -and
     $interruptText -match 'InterlockedExchange\(&DevExt->DmaUnknownActive, 1\)' -and
-    ([regex]::Matches($ioctlText, 'LecMarkDmaUnknownActive\(').Count -eq 5) -and
-    ([regex]::Matches($ioctlText, 'LecDmaCompletionFinishWait\(').Count -eq 3) -and
-    ([regex]::Matches($ioctlText, 'LecDmaCompletionFinishCleanup\(').Count -eq 3) -and
-    ([regex]::Matches($ioctlText, 'LecArmSelectedDma\(').Count -eq 3) -and
-    ([regex]::Matches($ioctlText, 'LecLaunchSelectedDma\(').Count -eq 3) -and
-    ([regex]::Matches($ioctlText, 'LecCancelSelectedDmaArm\(').Count -eq 3) -and
+    ([regex]::Matches($ioctlText, 'LecMarkDmaUnknownActive\(').Count -eq 6) -and
+    ([regex]::Matches($ioctlText, 'LecDmaCompletionFinishWait\(').Count -eq 4) -and
+    ([regex]::Matches($ioctlText, 'LecDmaCompletionFinishCleanup\(').Count -eq 4) -and
+    ([regex]::Matches($ioctlText, 'LecArmSelectedDma\(').Count -eq 4) -and
+    ([regex]::Matches($ioctlText, 'LecLaunchSelectedDma\(').Count -eq 4) -and
+    ([regex]::Matches($ioctlText, 'LecCancelSelectedDmaArm\(').Count -eq 4) -and
     $deviceText -match 'DmaUnknownActive'
 }
 
@@ -1083,6 +1083,8 @@ Test-Contract "CFDC2110 family-2 opcode 0x03 is exact-shape and transport-only" 
     $driverProjectText -match 'ClCompile Include="CfDc2110Protocol\.c"' -and
     $driverProjectText -match 'ClInclude Include="CfDc2110Protocol\.h"' -and
     $cfDc2110ProtocolHeaderText -match 'LECS65_CFDC2110_OPCODE03_COMMAND_PAYLOAD 112U' -and
+    $cfDc2110ProtocolHeaderText -match 'LECS65_CFDC2110_OPCODE03_SHORT_COMMAND_PAYLOAD 110U' -and
+    $cfDc2110ProtocolText -match '(?s)commandPayload != LECS65_CFDC2110_OPCODE03_COMMAND_PAYLOAD &&\s*commandPayload != LECS65_CFDC2110_OPCODE03_SHORT_COMMAND_PAYLOAD' -and
     $cfDc2110ProtocolHeaderText -match 'LECS65_CFDC2110_OPCODE03_RESPONSE_TIMEOUT_MS 10000U' -and
     $cfDc2110ProtocolText -match 'commandOutput != 6U' -and
     $cfDc2110ProtocolText -match 'responseOutput != LECS65_CFDC2110_OPCODE03_RESPONSE_OUTPUT' -and
