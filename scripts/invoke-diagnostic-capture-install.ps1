@@ -55,6 +55,7 @@ param(
     [switch]$AuthorizePnpRestart,
     [switch]$AuthorizeNoLaunch,
     [switch]$AuthorizeXStream,
+    [switch]$AuthorizeBatch34TwoAdmissionStartup,
     [switch]$ConfirmPhysicalDiskDisconnected,
     [string]$PnPUtilPath,
     [ValidatePattern('^$|^[0-9a-fA-F]{64}$')][string]$ExpectedPnPUtilHash,
@@ -520,6 +521,9 @@ try {
     $xstreamGui = $Mode -eq 'XStreamGuiWithCapture'
     $xstreamCapture = $xstreamGui -or $Mode -eq 'XStreamWithCapture'
     $guiFailure = $null
+    if ($AuthorizeBatch34TwoAdmissionStartup -and -not $xstreamGui) {
+        throw 'Batch 34 two-admission authorization is GUI-startup-only.'
+    }
     $principal = [Security.Principal.WindowsPrincipal](
         [Security.Principal.WindowsIdentity]::GetCurrent())
     if (-not $principal.IsInRole(
@@ -709,7 +713,20 @@ try {
         }
         $xstreamManifest = Get-Content -Raw -LiteralPath `
             (Join-Path $package 'evidence\manifest.json') | ConvertFrom-Json
-        if ($xstreamManifest.Build.WdmV3MamDma -ne $true -or
+        if ($AuthorizeBatch34TwoAdmissionStartup) {
+            if ($ExpectedManifestHash.ToUpperInvariant() -ne
+                    'F5B2262107288ABE35577E2EDD73CBA7341521E5A2CC3E7E24B7AA8C462D05D9' -or
+                $ExpectedCurrentSysHash.ToUpperInvariant() -ne
+                    'B28F73B1C4BA18491559A2EB00AB925AC15AD1DAB2C990F595DDFF5280F77262' -or
+                $ExpectedSysHash.ToUpperInvariant() -ne $ExpectedCurrentSysHash.ToUpperInvariant() -or
+                $xstreamManifest.Build.WdmV3MamDma -ne $true -or
+                $xstreamManifest.Build.WdmV3MttDma -ne $true -or
+                $xstreamManifest.Build.FirstMamExperimentOnly -ne $false -or
+                [int]$xstreamManifest.Build.MamLaunchLimit -ne 2) {
+                throw 'Batch 34 startup requires the exact signed two-admission MAM/MTT candidate.'
+            }
+        }
+        elseif ($xstreamManifest.Build.WdmV3MamDma -ne $true -or
             $xstreamManifest.Build.FirstMamExperimentOnly -ne $false -or
             [int]$xstreamManifest.Build.MamLaunchLimit -ne 1) {
             throw 'XStream package is not the reviewed one-admission regular-MAM build.'
