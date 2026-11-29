@@ -111,7 +111,7 @@
   Windows resource starts. FVER=2, ACQFVER=3 and ONEWIRE=2 (BUSY
   clear, DATA set) were returned as four-byte replies. The current
   PCI decode and bounded register health checks passed. The FDO
-  admission count and actual Batch 34 DMA completion remain unmeasured.
+  admission count and actual Batch 34 DMA completion were then unmeasured.
   Private evidence: `Batch34-HardwarePreflight-01`.
 - Batch 34 captured GUI attempt B34-XSTREAM-GUI-01 began at
   2026-11-29T17:05:42.2194035Z; passive preflight and kernel capture
@@ -120,15 +120,35 @@
   Screenshot at 18:06:13 local shows `CAAcqDescBuilder::Init`,
   `FAILED to Initialize Memory! NumSeg: 40`, now described as
   `Segment Descriptor` rather than the earlier `Timebase Descriptor`.
-  XStream wrote LecMiniDump145.dmp. The capture classifier reported
-  UNKNOWN_TERMINATION; the final kernel collector result and individual
-  IOCTL/transaction results have not yet been supplied. This changed
-  descriptor label suggests a later initialization boundary, but neither
-  successful MTT nor shared admission-limit exhaustion is proven.
-  Analyze the existing private capture in Batch34-XStreamGui-01 before
-  changing source or requesting a further run. The one startup
-  authorization is consumed. Do not restart or trigger again.
-  Preserve the shared limit, WDM mappings and unknown-active quarantine.
+  XStream wrote LecMiniDump145.dmp (924,430 bytes). The owner supplied
+  matching native and kernel summaries from the private capture.
+  At 17:06:12.815 UTC admission 1 completed a 3,072-byte MAM transfer
+  (token 1, one segment, two descriptors), native seq 4017 SUCCESS with
+  four returned bytes. At 17:06:12.816 UTC admission 2 completed a
+  1,024-byte MTT transfer (token 2, one segment, three descriptors);
+  native seq 4019 family 1 opcode 0x51 returned 14 bytes, protocol 0.
+  Both transactions reported completed=1, released=1, quarantined=0,
+  status 0. Six subsequent MAM attempts (seq 4022, 4023, 4026, 4027,
+  4065, 4066) were denied by the shared limit, returning
+  STATUS_DEVICE_BUSY (0x80000011) with zero returned bytes. Four
+  requested 21,504 bytes and two requested 3,072 bytes. Each reported
+  completed=0, released=1, quarantined=0. The explicit limit-denial
+  trace and status establish the rejection despite launchDenied=0
+  in the transaction summary. This is strong evidence for the
+  immediate Segment Descriptor initialization blocker, not proof that
+  later stages are functional. No opcode-03 calls appear in the supplied
+  native summary, so the short transport fix remains live-unverified.
+  The native capture has 4,991 records, no footer, UNKNOWN_TERMINATION,
+  SHA-256 1C30C9B398286876C1F290DD6E9405F8DA0A4CF61701849ED72269209D8B3497.
+  PID 12308 exited with code 0 at 17:06:51.669 UTC without a launcher
+  termination request; the parent flushed the trace. The final outer
+  launcher/collector result was not supplied. No retry or waveform is
+  reported. The single startup authorization is consumed.
+  Next qualification should exercise the larger MAM transfers and
+  repeated MAM/MTT retirement under a separately reviewed finite budget.
+  A budget of 16 is proposed for offline package preparation only;
+  it is not a full-startup guarantee or authorization for live use.
+  Preserve WDM mapping, completion and unknown-active quarantine.
 - Synthetic close/termination tests reproduced missing-footer cases and
   verified the hardened tracer. See the
   [Batch 33 findings and test](handoffs/batch-33-xstream-com-timeout-causality.md#native-trace-finalization-investigation).
