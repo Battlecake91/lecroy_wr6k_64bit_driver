@@ -1004,6 +1004,14 @@ Test-Contract "diagnostic launcher keeps every active capture mode explicitly ga
     $diagnosticLauncherText -notmatch 'scan-devices|disable-device|enable-device|DeviceIoControl|CreateFile'
 }
 
+Test-Contract "Batch 34 two-admission capture is pinned and GUI-only" {
+    $diagnosticLauncherText -match '\[switch\]\$AuthorizeBatch34TwoAdmissionStartup' -and
+    $diagnosticLauncherText -match '\$AuthorizeBatch34TwoAdmissionStartup -and -not \$xstreamGui' -and
+    $diagnosticLauncherText -match 'F5B2262107288ABE35577E2EDD73CBA7341521E5A2CC3E7E24B7AA8C462D05D9' -and
+    $diagnosticLauncherText -match 'B28F73B1C4BA18491559A2EB00AB925AC15AD1DAB2C990F595DDFF5280F77262' -and
+    $diagnosticLauncherText -match '(?s)if \(\$AuthorizeBatch34TwoAdmissionStartup\) \{.*?Build.WdmV3MttDma -ne \$true.*?MamLaunchLimit -ne 2.*?elseif.*?MamLaunchLimit -ne 1'
+}
+
 Test-Contract "single-waveform runner observes automatic XStream data without Acquire" {
     $xstreamSingleRunnerText -match "New-Object -ComObject 'LeCroy.XStreamDSO'" -and
     $xstreamSingleRunnerText -match 'DataArray\(-1, -1, 0, 1\)' -and
