@@ -36,13 +36,16 @@ Keep this section limited to the latest verified state. Replace obsolete values 
   `B28F73B1C4BA18491559A2EB00AB925AC15AD1DAB2C990F595DDFF5280F77262`.
   Batch 34 installed it once; device OK/problem 0 and service running.
   WDM-v3 MAM and bounded MTT are enabled with a shared cumulative
-  two-admission limit per FDO; actual remaining admissions are unmeasured.
+  two-admission limit per FDO; both admissions were consumed in the
+  recorded Batch 34 run. Batch 35 is signed but not installed.
   See `docs/status.md` for qualification state and authorization.
 - A hardened native source implementation of legacy `SetOneRegister` IOCTL `0x0022303C` is present in the merged development revision. Debug and Release x64 builds are verified; loading and hardware behavior are not.
 - The original 43-entry legacy register list and the query/set record ABI are understood well enough for the current native implementation.
-- An earlier WDM-v3 one-channel MAM candidate demonstrated a bounded
-  3,072-byte transfer with physical IRQ/DPC completion and normal mapping
-  retirement. Batch 34 MTT and repeated transfers remain unqualified.
+- Batch 34 demonstrated consecutive WDM-v3 MAM (3,072 bytes) and MTT
+  (1,024 bytes) completions with normal mapping retirement. Six further
+  requests were denied by the finite budget; larger transfers and
+  sustained acquisition remain unqualified. Batch 35 retains the same
+  driver source and has a shared 16-admission qualification budget.
 - Restore normal XStream initialization before pursuing Single acquisition.
   The current candidate requires live PCI/BAR preflight before one
   authorized captured GUI startup; preserve all DMA protections.
