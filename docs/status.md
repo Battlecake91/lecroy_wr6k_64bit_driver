@@ -304,8 +304,28 @@
   output. The fixed capture interval is a plausible explanation for
   the prolonged PowerShell wait, but the final collector metadata is
   still required. The follow-up summary explicitly reported
-  capture-worker.result.json missing; outer result contents were
-  not shown. This is not a certified collector PASS.
+  capture-worker.result.json missing; subsequent inventory established
+  that result.json, launcher.exception.txt and all capture-child logs
+  were zero bytes. The live stdout was 10,910,418 bytes and raw
+  kernel log 10,785,294 bytes; DebugView stderr reported the 420-second
+  limit and "Capture stopped" at 20:01:25 local, exactly 420 seconds
+  after start. capture-process.txt contained only the initial PID,
+  executable and start timestamp. No recorded OS exit or native
+  supervision completion is available. The failure precedes completed
+  native-process metadata/log publication; exact blocking location
+  is unproven, not a demonstrated kernel hang.
+  Native runner change `9167e350` uses one persistent live writer
+  per stream instead of opening a file for every output line, adds
+  timestamped wait/job-close/drain/snapshot/dispose stage markers,
+  records live write failures and avoids unconditional snapshot-lock
+  waits following drain timeout. Existing process-tree, timeout and
+  worker-sidecar checks remain. The hardware-free high-volume test
+  `tests/dry/test-capture-high-volume.ps1` uses the actual worker
+  functions and verifies 150,000 synthetic lines, stderr, final logs
+  and stage metadata. Windows execution and existing launcher mock
+  regression remain pending; the change is not yet a verified fix.
+  The native runner hash changes; do not reuse old runner pins
+  for subsequent hardware preflight or live experiments.
   Private evidence: Batch36-XStreamGui-01.
   One startup authorization consumed. No retry or further hardware
   actions authorized. A longer bounded qualification with a known
