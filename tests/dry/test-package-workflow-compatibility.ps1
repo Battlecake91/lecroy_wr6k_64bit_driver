@@ -21,6 +21,7 @@ $functionNames = @(
     'Get-FileRecord'
     'Test-AsciiMarker'
     'Assert-PnpDiagnosticMarkerState'
+    'Assert-WdmV3MttDmaMarkerState'
     'Get-ExpectedRegressionSuiteIds'
     'Get-RegressionSuiteOutcomes'
     'Assert-RegressionManifest'
@@ -103,6 +104,14 @@ try {
     Test-Condition 'diagnostic marker state is checked from binary content' $true
     Expect-Rejection 'ambiguous diagnostic marker state is rejected' {
         Assert-PnpDiagnosticMarkerState -Path $specialFile -ExpectedEnabled $true
+    }
+    $mttFile = Join-Path $utilityDir 'mtt.sys'
+    Set-Content -LiteralPath $mttFile -Value 'LECS65_WDM_V3_MTT_DMA_ENABLED' -Encoding Ascii
+    Assert-WdmV3MttDmaMarkerState -Path $mttFile -ExpectedEnabled $true
+    Assert-WdmV3MttDmaMarkerState -Path $specialFile -ExpectedEnabled $false
+    Test-Condition 'MTT marker checked in both modes' $true
+    Expect-Rejection 'unexpected MTT marker is rejected' {
+        Assert-WdmV3MttDmaMarkerState -Path $mttFile -ExpectedEnabled $false
     }
     $relative = Get-ContainedRelativeFilePath -Root $artifactRoot -Path $specialFile
     Test-Condition 'spaces and special characters have a deterministic relative path' (
@@ -350,13 +359,15 @@ Start-Sleep -Seconds 60
             DiagnosticMarker = 'PNP_STATUS:'
             WdmV3MamDma = $true
             WdmV3MamDmaMarker = 'LECS65_WDM_V3_MAM_DMA_ENABLED'
+            WdmV3MttDma = $false
+            WdmV3MttDmaMarker = 'LECS65_WDM_V3_MTT_DMA_ENABLED'
             FirstMamExperimentOnly = $true
             FirstMamExperimentMarker = 'LECS65_FIRST_MAM_EXPERIMENT_ONLY'
             MamLaunchLimit = 0
             MamLaunchLimitMarker = $null
             Configurations = @(
-                [ordered]@{ Configuration = 'Debug'; PnpStatusDiagnostics = $true; WdmV3MamDma = $true; FirstMamExperimentOnly = $true; MamLaunchLimit = 0 }
-                [ordered]@{ Configuration = 'Release'; PnpStatusDiagnostics = $true; WdmV3MamDma = $true; FirstMamExperimentOnly = $true; MamLaunchLimit = 0 }
+                [ordered]@{ Configuration = 'Debug'; PnpStatusDiagnostics = $true; WdmV3MamDma = $true; WdmV3MttDma = $false; FirstMamExperimentOnly = $true; MamLaunchLimit = 0 }
+                [ordered]@{ Configuration = 'Release'; PnpStatusDiagnostics = $true; WdmV3MamDma = $true; WdmV3MttDma = $false; FirstMamExperimentOnly = $true; MamLaunchLimit = 0 }
             )
         }
         Regression = [ordered]@{
@@ -435,6 +446,26 @@ Start-Sleep -Seconds 60
     }
     Assert-ManifestComplete -Manifest $invalidLimit
     Test-Condition 'bounded regular-MAM manifest is accepted' $true
+
+    $mttManifest = $invalidLimit | ConvertTo-Json -Depth 10 | ConvertFrom-Json
+    $mttManifest.Build.WdmV3MttDma = $true
+    foreach ($configuration in $mttManifest.Build.Configurations) {
+        $configuration.WdmV3MttDma = $true
+    }
+    Assert-ManifestComplete -Manifest $mttManifest
+    Test-Condition 'bounded MTT manifest is accepted' $true
+    $mttManifest.Build.Configurations[1].WdmV3MttDma = $false
+    Expect-Rejection 'mixed MTT build modes are rejected' {
+        Assert-ManifestComplete -Manifest $mttManifest
+    }
+    $mttManifest.Build.Configurations[1].WdmV3MttDma = $true
+    $mttManifest.Build.MamLaunchLimit = 0
+    foreach ($configuration in $mttManifest.Build.Configurations) {
+        $configuration.MamLaunchLimit = 0
+    }
+    Expect-Rejection 'MTT without shared bound is rejected' {
+        Assert-ManifestComplete -Manifest $mttManifest
+    }
 
     $suiteText = @'
 DRY REGRESSION: 70/70 passed; 0 failed.
