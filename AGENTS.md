@@ -31,17 +31,14 @@ Keep this section limited to the latest verified state. Replace obsolete values 
 - XStream on x64 has demonstrated real waveform acquisition and normal oscilloscope operation for the already-tested acquisition controls.
 - Last established real-PCI safe ABI baseline: 9/9 PASS.
 - Last established hardware regression milestone: 11/11 PASS.
-- The current x64 test package is `oem112.inf`, version `0.2026.1129.3`,
+- The current x64 test package is `oem113.inf`, version `0.2026.1129.4`,
   with System32 SYS SHA-256
-  `D60892A56826EF7B3AD5D0EC87A32AD26E8B950A6DDC25288112C17BE61B5717`.
-  Batch 36 installed it once; device OK/problem 0 and service running.
-  WDM-v3 MAM and MTT share a cumulative 2048-admission budget per FDO.
-  PCI preflight passed and the one captured GUI startup is consumed.
-  All 2048 admissions completed and retired normally; seven further
-  requests were denied by the budget. The owner reports suspect Single
-  waveform data and a Timebase Descriptor fatal error immediately
-  after budget exhaustion on Auto. Analyze existing evidence before
-  further live work. See `docs/status.md`.
+  `E674683582D202D2362AC28F5B79400A95FEE449EA98FCD4EC07958B6A0ADB76`.
+  Batch 37 installed it once; device OK/problem 0 and service running.
+  WDM-v3 MAM and MTT share a finite 100000-admission budget per FDO.
+  Updated native runner passed the installation capture. Read-only
+  hardware preflight and one authorized GUI session with Single/Auto
+  waveform qualification remain pending. See `docs/status.md`.
 - A hardened native source implementation of legacy `SetOneRegister` IOCTL `0x0022303C` is present in the merged development revision. Debug and Release x64 builds are verified; loading and hardware behavior are not.
 - The original 43-entry legacy register list and the query/set record ABI are understood well enough for the current native implementation.
 - Batch 35 demonstrated 16 consecutive WDM-v3 DMA completions with
