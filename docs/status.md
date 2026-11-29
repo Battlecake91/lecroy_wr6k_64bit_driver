@@ -249,8 +249,16 @@
   The consumed Batch 35 GUI exception was replaced by the exact
   signed Batch 36 manifest/SYS pins and B36-XSTREAM-GUI-01 authorization.
   The ordinary one-admission requirement remains unchanged.
-  Local source-contract validation and installation remain pending.
+  Local source contracts passed 80/80 at launcher commit `5262e9b5`.
+  The authorized installation completed at 2026-11-29T18:44:28.3273374Z
+  with one capture, one installation, zero PnP restart, no-launch
+  and XStream invocations. Windows bound `oem112.inf`, version
+  `0.2026.1129.3`, to the stable PCI instance; device OK/problem 0,
+  service running and System32 SYS SHA-256 matched the signed candidate.
+  Private evidence: Batch36-InstallWithCapture-01.
   Repeat the PCI/resource and register preflight before startup.
+  Current DMA admission count and live Batch 36 behavior remain
+  unmeasured. The one GUI startup authorization remains unused.
   No retry, reboot or deliberate Single action is authorized.
   Preserve all WDM mapping, completion and unknown-active quarantine
   checks. Full initialization and waveform correctness remain unproven.
