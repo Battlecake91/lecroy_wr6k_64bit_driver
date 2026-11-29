@@ -35,6 +35,19 @@
   opcode 0x50/0x51 dispatcher encodes that result in the eight-byte local
   response (protocol status 8). Inspect protocol response status, not
   merely the outer IOCTL completion, when qualifying the next startup.
+  The owner subsequently extracted MAUI log strings including
+  `S65 TimeRecord Iterator: Data Transfer Failed!`, arm/stop failures
+  and two 21,504-byte transfer failures. The extraction lacks per-record
+  timestamps and status codes; it does not identify MAM admission versus
+  MTT rejection for the latest run.
+- A source-only opt-in WDM-v3 MTT implementation now routes the historical
+  1,024-byte / 0x80 helper shape through the existing Windows logical SG
+  mapping, transaction stage, interrupt completion and quarantine paths.
+  It shares the existing cumulative MAM GO budget, requires a positive
+  bound, rejects other MTT shapes, and is default-off. The build-only
+  switch is `-WdmV3MttDma`; the package creation workflow does not expose
+  it. Source contracts were added. WDK build, hardware qualification and
+  a reviewed subsequent launch budget are still pending.
   These are leads, not attribution of the current failure. The current
   one-launch limit and disabled MTT path remain unchanged; do not restore
   legacy PFN DMA or assume an unused FDO admission. Prioritize offline
