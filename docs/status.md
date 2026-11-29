@@ -46,8 +46,8 @@
   mapping, transaction stage, interrupt completion and quarantine paths.
   It shares the existing cumulative MAM GO budget, requires a positive
   bound, rejects other MTT shapes, and is default-off. The build-only
-  switch is `-WdmV3MttDma`; the package creation workflow does not expose
-  it. The owner compiled Release x64 on commit `f9da0187` with MAM,
+  switch is `-WdmV3MttDma`; initial compilation used the standalone
+  build script. The owner compiled Release x64 on commit `f9da0187` with MAM,
   MTT, PnP diagnostics and a shared limit of one: zero warnings and zero
   errors. Source contracts initially passed 78/79; the failed global
   call-count check had not included the additional MTT ownership path.
@@ -61,10 +61,23 @@
   at commit `5fe3c025`. The unsigned package build stopped before rebuilding
   because two untracked local files made the worktree dirty. No package was
   created by that attempt. Preserve the files outside the worktree and retry.
-  An unsigned
-  candidate with a shared limit of two is proposed for offline preparation
-  only, to permit at most two admitted requests if separately authorized
-  later. It is not expected to complete ordinary startup or regular
+  The owner preserved the untracked files outside the repository and
+  completed offline package creation on workflow commit `0ab4bceb`.
+  The reviewed driver commit was `5fe3c025`, driver tree
+  `2182f535db24c5cee4677b54f034864d26c8dd9b`, include tree
+  `eb1420b7c97a5e9d827aee59dadd8b0d6dbf3add`. Both x64 builds had
+  zero warnings and errors; the dry suite passed, including 79/79
+  source contracts, 25/25 opcode-03 cases, and 42/42 synthetic trace
+  tests. DMA stress passed 5,000 plus 50,000 iterations; INTEN stress
+  completed 1,000 plus 10,000 iterations. The trace-hook test compiler
+  emitted C4152 warnings (not driver warnings). Both SYS/PDB pairs
+  matched; INF validation and catalog signability succeeded.
+  `Batch34-UnsignedCandidate-01`, version `0.2026.1129.1`, is
+  `UnsignedValidationOnly`, manifest SHA-256
+  `8202A8BEF7A34FF078E056D2700416D20569C2BDD312E3210C14639D39A7FE0A`.
+  The candidate has both DMA modes enabled and a shared limit of two,
+  for offline preparation only; any later live use requires separate
+  authorization. It is not expected to complete ordinary startup or regular
   acquisition. No installation, signing or active GO-budget change has
   been authorized; existing runtime launchers still require limit one.
   These are leads, not attribution of the current failure. The current
