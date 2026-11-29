@@ -57,7 +57,11 @@
   limit one built with zero errors and warnings. The package workflow now
   supports an explicit MTT switch, checks the binary marker in both
   configurations and staged SYS, and records consistent MTT mode in the
-  manifest. New package compatibility tests have not yet run. An unsigned
+  manifest. Package workflow compatibility passed 37/37 on PowerShell 5.1
+  at commit `5fe3c025`. The unsigned package build stopped before rebuilding
+  because two untracked local files made the worktree dirty. No package was
+  created by that attempt. Preserve the files outside the worktree and retry.
+  An unsigned
   candidate with a shared limit of two is proposed for offline preparation
   only, to permit at most two admitted requests if separately authorized
   later. It is not expected to complete ordinary startup or regular
