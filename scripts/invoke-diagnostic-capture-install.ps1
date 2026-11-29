@@ -55,7 +55,7 @@ param(
     [switch]$AuthorizePnpRestart,
     [switch]$AuthorizeNoLaunch,
     [switch]$AuthorizeXStream,
-    [switch]$AuthorizeBatch35SixteenAdmissionStartup,
+    [switch]$AuthorizeBatch36Startup,
     [switch]$ConfirmPhysicalDiskDisconnected,
     [string]$PnPUtilPath,
     [ValidatePattern('^$|^[0-9a-fA-F]{64}$')][string]$ExpectedPnPUtilHash,
@@ -521,8 +521,8 @@ try {
     $xstreamGui = $Mode -eq 'XStreamGuiWithCapture'
     $xstreamCapture = $xstreamGui -or $Mode -eq 'XStreamWithCapture'
     $guiFailure = $null
-    if ($AuthorizeBatch35SixteenAdmissionStartup -and -not $xstreamGui) {
-        throw 'Batch 35 sixteen-admission authorization is GUI-startup-only.'
+    if ($AuthorizeBatch36Startup -and -not $xstreamGui) {
+        throw 'Batch 36 startup authorization is GUI-startup-only.'
     }
     $principal = [Security.Principal.WindowsPrincipal](
         [Security.Principal.WindowsIdentity]::GetCurrent())
@@ -713,18 +713,18 @@ try {
         }
         $xstreamManifest = Get-Content -Raw -LiteralPath `
             (Join-Path $package 'evidence\manifest.json') | ConvertFrom-Json
-        if ($AuthorizeBatch35SixteenAdmissionStartup) {
+        if ($AuthorizeBatch36Startup) {
             if ($ExpectedManifestHash.ToUpperInvariant() -ne
-                    '072149E07D35065406AEFB50C3FBF1268AAB7E3C935206CE4D2A56ED123227DC' -or
+                    '8CBFF6FA76D0972BC96DE88843BE39A3646CF48F87D13BAC79BFEFD84D911E9F' -or
                 $ExpectedCurrentSysHash.ToUpperInvariant() -ne
-                    'A2D69BB5A61CB4A7CF5462A0E380AECDE90F689815708BA14E6701AC43F8CF10' -or
+                    'D60892A56826EF7B3AD5D0EC87A32AD26E8B950A6DDC25288112C17BE61B5717' -or
                 $ExpectedSysHash.ToUpperInvariant() -ne $ExpectedCurrentSysHash.ToUpperInvariant() -or
                 $xstreamManifest.Build.WdmV3MamDma -ne $true -or
                 $xstreamManifest.Build.WdmV3MttDma -ne $true -or
                 $xstreamManifest.Build.FirstMamExperimentOnly -ne $false -or
-                [int]$xstreamManifest.Build.MamLaunchLimit -ne 16 -or
-                $AuthorizationId -cne 'B35-XSTREAM-GUI-01') {
-                throw 'Batch 35 startup requires the exact signed sixteen-admission MAM/MTT candidate and authorization.'
+                [int]$xstreamManifest.Build.MamLaunchLimit -ne 2048 -or
+                $AuthorizationId -cne 'B36-XSTREAM-GUI-01') {
+                throw 'Batch 36 startup requires the exact signed 2048-admission MAM/MTT candidate and authorization.'
             }
         }
         elseif ($xstreamManifest.Build.WdmV3MamDma -ne $true -or
