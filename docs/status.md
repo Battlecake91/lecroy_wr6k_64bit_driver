@@ -379,8 +379,15 @@
   180-second DebugView installation capture successfully. This
   establishes installation-capture finalization, not yet high-volume
   live XStream capture finalization. Evidence Batch37-InstallWithCapture-01.
-  Read-only PCI/resource/register preflight and authorized GUI
-  session remain pending; waveform correctness is unproven.
+  Batch 37 read-only hardware preflight passed on the same boot
+  (13:49:12 local; last recorded wake 13:37:06). BDF 5:1.0,
+  PCI Command 0x0006, status 0x0208, BAR0/1/2
+  0xF7CBFE00/0xF7CC0000/0xF7CBFC00 match allocated resources.
+  IRQ line/allocation 19, pin 1, INTx enabled. Four-byte replies:
+  FVER=2, ACQFVER=3, ONEWIRE=2 (BUSY clear).
+  Evidence: Batch37-HardwarePreflight-01. The authorized GUI session
+  remains unused; waveform correctness and sustained acquisition
+  remain unproven.
   Real DebugView finalization and full launcher mock qualification
   remain open. Use a known input stimulus to assess waveform fidelity.
   Private evidence: Batch36-XStreamGui-01.
