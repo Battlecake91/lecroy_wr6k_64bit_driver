@@ -36,19 +36,19 @@ Keep this section limited to the latest verified state. Replace obsolete values 
   `A2D69BB5A61CB4A7CF5462A0E380AECDE90F689815708BA14E6701AC43F8CF10`.
   Batch 35 installed it once; device OK/problem 0 and service running.
   WDM-v3 MAM and MTT are enabled with a shared cumulative limit of
-  16 admissions per FDO; the current count is unmeasured.
-  Live PCI preflight and the authorized captured startup remain pending.
+  16 admissions per FDO; all 16 were consumed in the recorded startup.
+  PCI preflight passed; the startup authorization is consumed.
   See `docs/status.md` for qualification state and authorization.
 - A hardened native source implementation of legacy `SetOneRegister` IOCTL `0x0022303C` is present in the merged development revision. Debug and Release x64 builds are verified; loading and hardware behavior are not.
 - The original 43-entry legacy register list and the query/set record ABI are understood well enough for the current native implementation.
-- Batch 34 demonstrated consecutive WDM-v3 MAM (3,072 bytes) and MTT
-  (1,024 bytes) completions with normal mapping retirement. Six further
-  requests were denied by the finite budget; larger transfers and
-  sustained acquisition remain unqualified. Batch 35 retains the same
-  driver source and has a shared 16-admission qualification budget.
+- Batch 35 demonstrated 16 consecutive WDM-v3 DMA completions with
+  normal mapping retirement: two 3,072-byte MAM, twelve 21,504-byte
+  MAM and two 1,024-byte MTT. Two further MAM requests were denied by
+  the cumulative budget. Full initialization and waveform correctness
+  remain unqualified; see docs/status.md.
 - Restore normal XStream initialization before pursuing Single acquisition.
-  The current candidate requires live PCI/BAR preflight before one
-  authorized captured GUI startup; preserve all DMA protections.
+  Further live experiments require fresh approval and PCI/BAR
+  preflight; preserve all DMA protections.
   See `docs/status.md` and the Batch 33 handoff for the health procedure.
 - Suspend/resume is a separate unresolved workstream: live PCI Command
   and BAR assignments were lost despite reported D0. Confirm decode and
