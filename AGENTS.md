@@ -36,9 +36,11 @@ Keep this section limited to the latest verified state. Replace obsolete values 
   `E674683582D202D2362AC28F5B79400A95FEE449EA98FCD4EC07958B6A0ADB76`.
   Batch 37 installed it once; device OK/problem 0 and service running.
   WDM-v3 MAM and MTT share a finite 100000-admission budget per FDO.
-  Updated native runner passed the installation capture. Read-only
-  hardware preflight and one authorized GUI session with Single/Auto
-  waveform qualification remain pending. See `docs/status.md`.
+  Updated native runner passed the installation capture. Hardware
+  preflight passed and the authorized GUI session is consumed.
+  The owner reports unavailable channel adjustments and a suspect
+  displayed trace. Analyze existing evidence before further live
+  work; waveform correctness remains unqualified. See `docs/status.md`.
 - A hardened native source implementation of legacy `SetOneRegister` IOCTL `0x0022303C` is present in the merged development revision. Debug and Release x64 builds are verified; loading and hardware behavior are not.
 - The original 43-entry legacy register list and the query/set record ABI are understood well enough for the current native implementation.
 - Batch 35 demonstrated 16 consecutive WDM-v3 DMA completions with
