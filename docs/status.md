@@ -216,10 +216,21 @@
   demonstrated kernel hang. Inspect existing result timestamps
   before attributing the delay. One GUI authorization consumed.
   No further live attempts, reboot or deliberate Single authorized.
-  A finite offline Batch 36 candidate with limit 2048 is proposed
-  to cover the scale of the earlier prototype's 1,261 MAM and 114
-  MTT calls in one capture, not as evidence of current startup
-  requirements or authorization for live use. Preserve all
+  Batch36-UnsignedCandidate-01 was built successfully offline at
+  workflow commit `f84e9ef8`, with unchanged reviewed driver/include
+  trees, both WDM DMA modes enabled, FirstMamExperimentOnly=false,
+  shared limit 2048 and DriverVer `0.2026.1129.3`.
+  Debug and Release x64 built with zero driver warnings/errors.
+  Dry regression passed: source contracts 80/80, opcode-03 25/25,
+  native trace 42/42, DMA stress 55,000 and INTEN stress 11,000.
+  Existing trace-hook C4152 warnings remain. SYS/PDB identity,
+  INF validation and catalog generation passed.
+  UnsignedValidationOnly manifest SHA-256:
+  `CD09155A555B2D566E264E5F4B5DFA128602BBB03487E3BC6E952ED8A72374EE`.
+  The finite budget was chosen from the historical prototype's
+  1,261 MAM and 114 MTT requests, not from proven current startup
+  requirements. Signing, installation and live qualification remain
+  pending; no Batch 36 hardware authorization has been granted. Preserve all
   WDM mapping, completion and unknown-active quarantine checks.
 - Synthetic close/termination tests reproduced missing-footer cases and
   verified the hardened tracer. See the
