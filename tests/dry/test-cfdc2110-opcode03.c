@@ -63,6 +63,7 @@ int main(void)
 {
     uint8_t request[130];
     uint8_t changed[130];
+    uint8_t shorter[128];
     LECS65_CFDC2110_OPCODE03_PLAN plan;
     LECS65_CFDC2110_OPCODE03_FAILURE failure;
     unsigned i;
@@ -103,9 +104,35 @@ int main(void)
 
     memcpy(changed, request, sizeof(changed));
     WriteU16(changed + 2, 110);
-    Check("shorter command payload is rejected",
+    Check("short payload with unadjusted framing is rejected",
         LecCfDc2110PlanFamily2Opcode03(
-            changed, sizeof(changed), 14, &plan) == LecCfDc2110Opcode03Invalid);
+            changed, sizeof(changed), 14, &plan) != LecCfDc2110Opcode03Ok);
+
+    /* Synthetic opaque body; move the complete companion record. */
+    memcpy(shorter, request, 118);
+    memcpy(shorter + 118, request + 120, 10);
+    WriteU16(shorter + 2, 110);
+    Check("complete observed 128-byte request is admitted",
+        LecCfDc2110PlanFamily2Opcode03(
+            shorter, sizeof(shorter), 14, &plan) == LecCfDc2110Opcode03Ok);
+    Check("short request uses exact transport length and fetch offset",
+        plan.CommandSendOffset == 6 &&
+        plan.CommandSendLength == 112 &&
+        plan.ResponseRecordOffset == 118 &&
+        plan.ResponseRecordBytes == 10 &&
+        plan.ResponsePayloadCapacity == 2 &&
+        plan.ResponseTimeoutMilliseconds == 10000 &&
+        plan.TotalOutputBytes == 14);
+    Check("truncated short request is rejected",
+        LecCfDc2110PlanFamily2Opcode03(
+            shorter, 127, 14, &plan) == LecCfDc2110Opcode03Truncated);
+    Check("short request with insufficient output is rejected",
+        LecCfDc2110PlanFamily2Opcode03(
+            shorter, sizeof(shorter), 13, &plan) == LecCfDc2110Opcode03OutputTooSmall);
+    shorter[126] = 0x41;
+    Check("short request with wrong fetch is rejected",
+        LecCfDc2110PlanFamily2Opcode03(
+            shorter, sizeof(shorter), 14, &plan) == LecCfDc2110Opcode03Invalid);
     memcpy(changed, request, sizeof(changed));
     WriteU16(changed + 2, 114);
     Check("longer command payload is rejected",
