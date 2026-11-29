@@ -52,9 +52,17 @@
   errors. Source contracts initially passed 78/79; the failed global
   call-count check had not included the additional MTT ownership path.
   Its expected counts were corrected while keeping the path-specific
-  MTT contracts. The updated tests and build have not yet been run.
-  Hardware qualification and a reviewed subsequent launch budget are
-  still pending.
+  MTT contracts. The owner verified commit `8c01829a`: source contracts
+  79/79, opcode-0x03 tests 25/25 and Release x64 with both DMA modes and
+  limit one built with zero errors and warnings. The package workflow now
+  supports an explicit MTT switch, checks the binary marker in both
+  configurations and staged SYS, and records consistent MTT mode in the
+  manifest. New package compatibility tests have not yet run. An unsigned
+  candidate with a shared limit of two is proposed for offline preparation
+  only, to permit at most two admitted requests if separately authorized
+  later. It is not expected to complete ordinary startup or regular
+  acquisition. No installation, signing or active GO-budget change has
+  been authorized; existing runtime launchers still require limit one.
   These are leads, not attribution of the current failure. The current
   one-launch limit and disabled MTT path remain unchanged; do not restore
   legacy PFN DMA or assume an unused FDO admission. Prioritize offline
