@@ -243,10 +243,17 @@
   SYS `D60892A56826EF7B3AD5D0EC87A32AD26E8B950A6DDC25288112C17BE61B5717`;
   PDB `A09CA1D58A8B1F795D84E380637C993D29D2B22C1E70231725EE141491B28494`.
   Release PDB RSDS GUID E3E33ABD-E6A2-4085-9A1F-B0C0CE3F8E71, age 1.
-  Installation and live qualification remain pending. No Batch 36
-  hardware authorization has been granted. The consumed Batch 35
-  launcher exception must not be reused for Batch 36. Preserve all
-  WDM mapping, completion and unknown-active quarantine checks.
+  The owner confirmed physical isolation of the productive x86 disk
+  and authorized one installation of the signed Batch 36 package and
+  one captured GUI startup with a shared limit of 2048 admissions.
+  The consumed Batch 35 GUI exception was replaced by the exact
+  signed Batch 36 manifest/SYS pins and B36-XSTREAM-GUI-01 authorization.
+  The ordinary one-admission requirement remains unchanged.
+  Local source-contract validation and installation remain pending.
+  Repeat the PCI/resource and register preflight before startup.
+  No retry, reboot or deliberate Single action is authorized.
+  Preserve all WDM mapping, completion and unknown-active quarantine
+  checks. Full initialization and waveform correctness remain unproven.
 - Synthetic close/termination tests reproduced missing-footer cases and
   verified the hardened tracer. See the
   [Batch 33 findings and test](handoffs/batch-33-xstream-com-timeout-causality.md#native-trace-finalization-investigation).
