@@ -434,9 +434,15 @@
   a JTAG bug: legacy FUN_00015C7E intentionally rejects mode 2
   without hardware access with status 4 and a defined pending
   response header (see docs/ioctl-map.md, Mode-2 JTAG pending
-  response closed). Determine mode distribution and matching fetch
-  headers offline; do not enable unsupported JTAG modes or copy
-  undefined legacy pool contents. Family 1 opcode 0x96 (28 bytes)
+  response closed). Follow-up metadata confirms modes 0 and 1
+  each returned status 0 three times; modes 2, 3, 4 and 5
+  each returned status 4 forty-eight times. All 198 requests
+  returned NTSTATUS success. Every observed first-command
+  rejection therefore matches the recovered legacy mode >= 2
+  behavior. No change to the JTAG mode admission rule is warranted.
+  This does not independently validate the subsequent fetch header
+  or data returned by supported modes. Do not enable unsupported
+  JTAG modes or copy undefined legacy pool contents. Family 1 opcode 0x96 (28 bytes)
   had the slowest observed calls, approximately 62–94 ms.
   No causal link to failed channel adjustment established.
   Next: inspect packed command/fetch metadata and distinguish
