@@ -104,9 +104,15 @@
   instance, reported device OK/problem 0 and running service; the
   System32 driver file SHA-256 matched the signed candidate above.
   Evidence remains in private `Batch34-InstallWithCapture-01`.
-  Current PCI decode, BAR correspondence, register health and actual
-  DMA completion are not yet verified. The FDO admission count is
-  unmeasured. The remaining authorization is one captured normal GUI
+  The subsequent read-only preflight passed: boot 13:49:12 local,
+  last recorded wake 13:37:06 (before boot), BDF 5:1.0, PCI Command
+  0x0006, status 0x0208, INTx enabled, IRQ line/allocation 19, pin 1.
+  Live BAR0/1/2 (0xF7CBFE00, 0xF7CC0000, 0xF7CBFC00) match the
+  Windows resource starts. FVER=2, ACQFVER=3 and ONEWIRE=2 (BUSY
+  clear, DATA set) were returned as four-byte replies. The current
+  PCI decode and bounded register health checks passed. The FDO
+  admission count and actual Batch 34 DMA completion remain unmeasured.
+  Private evidence: `Batch34-HardwarePreflight-01`. The remaining authorization is one captured normal GUI
   startup, not a deliberate Single action, reboot, retry or additional
   admission. The two-admission candidate is for qualification, not
   ordinary startup or sustained acquisition. Preserve the shared
