@@ -274,16 +274,35 @@
   CAAcqDescBuilder::Init / FAILED to Initialize Memory! NumSeg: 40
   dialog specified Timebase Descriptor, not the earlier Segment
   Descriptor, and reported LecMiniDump147.dmp. Native capture
-  classification UNKNOWN_TERMINATION was reported; the owner
-  observed a prolonged PowerShell wait after exit. The outer
-  collector's final result is not yet supplied. Its fixed 420-second
-  capture interval may account for the wait but a hang is not ruled out.
-  Private evidence: Batch36-XStreamGui-01. No native/kernel summary
-  yet; remaining DMA admissions, denial status, completion, mapping
-  retirement and quarantine are not established. One startup
-  authorization consumed. No retry or further hardware actions
-  authorized; first analyze existing capture metadata and logs.
-  Do not change the DMA budget on the basis of the screenshot alone.
+  classification UNKNOWN_TERMINATION was confirmed. Target PID 11996
+  exited at 18:56:32.871 UTC with exit code 0 before the deadline,
+  without launcher termination. Parent flush succeeded, footer absent,
+  valid prefix 16,894 records, trace SHA-256
+  `9BB6BAC357979F6C9BF0567FD0F9D38AC55FF4E31019E167FC7F5ED92BC3B18B`.
+  The GUI runner completed FAIL at 18:56:38.3903761 UTC.
+  Kernel summary: 2,055 WDM-v3 transactions, 2,048 successful
+  (1,791 MAM, 257 MTT), all successful entries completed=1,
+  released=1, quarantined=0, status=0. Seven further transactions
+  were denied by the exhausted shared admission budget, all
+  completed=0, released=1, quarantined=0, STATUS_DEVICE_BUSY.
+  Admission 2048 and the first denied MTT (1,024 bytes) occurred
+  at 18:56:15.749 UTC, immediately before the fatal dialog.
+  Six further MAM denials (four 21,504-byte, two 3,072-byte)
+  occurred at 18:56:30.472–18:56:30.510 UTC.
+  No quarantine or DMA timeout is evident in the supplied summary.
+  The earlier PowerShell size histogram used a greedy, case-insensitive
+  regex that can match firstBytes instead of bytes in MAM entries;
+  do not use it as a transfer-size distribution. Recompute offline
+  with an anchored field match. The reported waveform anomaly remains
+  unresolved and must not be attributed to the budget alone.
+  The process inventory showed no XStream, trace launcher or DebugView
+  process remaining; outer result.json was not present in the supplied
+  output. The fixed capture interval is a plausible explanation for
+  the prolonged PowerShell wait, but the final collector metadata is
+  still required. Private evidence: Batch36-XStreamGui-01.
+  One startup authorization consumed. No retry or further hardware
+  actions authorized. Inspect corrected size histogram, native
+  metadata and collector finalization before selecting the next test.
   No retry, reboot or deliberate Single action is authorized.
   Preserve all WDM mapping, completion and unknown-active quarantine
   checks. Full initialization and waveform correctness remain unproven.
