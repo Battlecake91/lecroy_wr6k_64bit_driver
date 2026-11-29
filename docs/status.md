@@ -335,6 +335,23 @@
   live finalization failure is fixed.
   The native runner hash changes; do not reuse old runner pins
   for subsequent hardware preflight or live experiments.
+- Batch37-UnsignedCandidate-01 built successfully offline at workflow
+  commit `01b365978d79b97fc6d91b03154b1c98abc640fe`. The reviewed
+  driver/include trees are unchanged; both WDM DMA modes enabled,
+  FirstMamExperimentOnly=false, shared finite admission limit 100000,
+  DriverVer `11/29/2026,0.2026.1129.4`. Debug/Release x64 built
+  with zero driver warnings/errors. Dry regression passed: 80/80
+  source contracts, 25/25 opcode-03, 42/42 native trace, 55,000 DMA
+  and 11,000 INTEN stress iterations. Existing tracer C4152 warnings
+  remain. SYS/PDB identity, INF validation and catalog generation
+  passed. Release PDB RSDS GUID CBB394A7-D73B-4055-A457-6222C9CA3800,
+  age 1. UnsignedValidationOnly manifest SHA-256:
+  `19319A62A15E284A98CCE54346B02522882C142F75AAB7CC92393EDB550A3ABE`.
+  The larger finite budget is intended for controlled qualification,
+  not a production safety claim. Signing and live authorization
+  remain pending; the consumed Batch 36 exception is unchanged.
+  Real DebugView finalization and full launcher mock qualification
+  remain open. Use a known input stimulus to assess waveform fidelity.
   Private evidence: Batch36-XStreamGui-01.
   One startup authorization consumed. No retry or further hardware
   actions authorized. A longer bounded qualification with a known
