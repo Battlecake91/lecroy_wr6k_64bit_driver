@@ -96,19 +96,21 @@
   one GUI startup with at most two shared MAM/MTT admissions. The launcher
   retains its ordinary one-admission requirement and adds an explicit
   GUI-only exception pinned to the signed Batch 34 manifest and SYS above.
-  A source contract was added; local validation remains pending.
-  Installation is a separate capture step; verify the new device binding
-  and PCI baseline before invoking the GUI. No deliberate Single action,
-  retry, reboot or additional DMA admission is authorized by this step.
-  No live operation has yet been performed on this candidate. It is not expected to complete ordinary startup or regular
-  acquisition. No installation, signing or active GO-budget change has
-  been authorized; existing runtime launchers still require limit one.
-  These are leads, not attribution of the current failure. The current
-  one-launch limit and disabled MTT path remain unchanged; do not restore
-  legacy PFN DMA or assume an unused FDO admission. Prioritize offline
-  analysis of existing crash evidence before an authorized captured
-  startup. The prepared Single experiment is deferred until normal
-  initialization and a healthy hardware baseline are confirmed.
+  Source contracts passed 80/80 on launcher commit `2f707abe`. The
+  single authorized installation finished successfully at
+  2026-11-29T16:44:13.7746459Z: one capture, one PnPUtil installation,
+  zero restart, no-launch or XStream invocations. Windows published
+  `oem110.inf`, bound version `0.2026.1129.1` to the stable PCI
+  instance, reported device OK/problem 0 and running service; the
+  System32 driver file SHA-256 matched the signed candidate above.
+  Evidence remains in private `Batch34-InstallWithCapture-01`.
+  Current PCI decode, BAR correspondence, register health and actual
+  DMA completion are not yet verified. The FDO admission count is
+  unmeasured. The remaining authorization is one captured normal GUI
+  startup, not a deliberate Single action, reboot, retry or additional
+  admission. The two-admission candidate is for qualification, not
+  ordinary startup or sustained acquisition. Preserve the shared
+  limit, Windows DMA mapping and unknown-active quarantine.
 - Synthetic close/termination tests reproduced missing-footer cases and
   verified the hardened tracer. See the
   [Batch 33 findings and test](handoffs/batch-33-xstream-com-timeout-causality.md#native-trace-finalization-investigation).
