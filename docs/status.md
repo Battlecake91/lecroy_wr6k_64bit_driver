@@ -4,8 +4,20 @@
 
 - On 2026-11-29 the owner reported an XStream fatal initialization dialog:
   `CAAcqDescBuilder::Init`, `FAILED to Initialize Memory! NumSeg: 40`,
-  description `Timebase Descriptor`. The application reported a minidump;
-  its contents and the current run's IOCTL sequence have not been inspected.
+  description `Timebase Descriptor`. The owner subsequently supplied an
+  offline x86 CDB analysis of the 863,749-byte minidump written at 14:42:24.
+  Process uptime was 80 seconds. The exception was `0x80004005` raised via
+  KERNELBASE, with eventlogsvr frames and COM/RPC dispatch on the recorded
+  exception stack. Unwind information and vendor symbols were unavailable.
+  The dump does not identify the original failed acquisition operation.
+  Hardware-access and acquisition-manager worker threads were present.
+  A second passive snapshot found no XStream process, approximately 3.62 GiB
+  free physical memory and 10.90 GiB free system virtual memory; this is
+  not a measurement of the failed process's address space at failure.
+  The relevant system, HWError and HWInfo .mauiLog files were identified
+  but not decoded by the initial .log/.txt search. Another dump exists
+  from 13:52:22; its cause is unknown. The current run's IOCTL sequence
+  is still unverified.
   The owner supplied a passive Windows snapshot: full boot at 13:49:12
   local time (BootType 0), latest wake at 13:37:06 before that boot,
   unchanged `oem109.inf` / version / SYS hash, running service and PCI
@@ -18,6 +30,11 @@
   request in trace 230317 and to a rejected MTT request after successful
   MAM in trace 235712. The error disappeared in trace 000706 when the
   then-current MTT path was enabled. See [historical runtime evidence](runtime-trace.md#trace-230317-caacqdescbuilder-reaches-the-gated-cfdc2138-path).
+  Source review confirms that `LecExecuteLegacyMttTransferLocked` returns
+  `STATUS_NOT_SUPPORTED` with unsafe PFN DMA disabled; the family-1
+  opcode 0x50/0x51 dispatcher encodes that result in the eight-byte local
+  response (protocol status 8). Inspect protocol response status, not
+  merely the outer IOCTL completion, when qualifying the next startup.
   These are leads, not attribution of the current failure. The current
   one-launch limit and disabled MTT path remain unchanged; do not restore
   legacy PFN DMA or assume an unused FDO admission. Prioritize offline
