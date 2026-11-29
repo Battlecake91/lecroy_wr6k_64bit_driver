@@ -2,7 +2,28 @@
 
 This file tracks unfinished work and deferred features. The current, verified capabilities are summarized in the [README](../README.md); durable reverse-engineering evidence belongs in the [architecture](legacy-driver-architecture.md), [coverage audit](legacy-executable-code-coverage.md) and other canonical technical docs. Entries here are not claims of implemented functionality.
 
-## Active compatibility work
+## Only active milestone: prototype recovery
+
+The [mandatory development contract](prototype-development-contract.md)
+and [recovery ledger](prototype-recovery-ledger.md) supersede the old
+implementation order. The backlog below is deferred; none of it authorizes
+a new implementation or live test.
+
+- [ ] Identify and freeze the exact last functionally accepted September
+  driver/include tree (preferred reference `27fcb8c50ed7fb6a8dedc82800ffe382da17f689`)
+  and correlate archived build/install evidence.
+- [ ] Compare that source with the November experimental tree by relevant
+  behavior and ownership boundaries; document minimal necessary changes,
+  safety dependencies, regressions and evidence.
+- [ ] Present the selective integration plan and milestone acceptance
+  matrix for owner review before changing driver source.
+- [ ] On approval, implement on a separate baseline-derived branch;
+  preserve the functional reference and experimental branch.
+- [ ] After offline review and fresh owner authorization, qualify the
+  combined milestone against a known signal and all applicable historical
+  functions, including relay behavior. Stop on regression.
+
+## Deferred compatibility backlog (historical plans, not current instructions)
 
 
 - [ ] **Qualify suspend/resume separately.** Determine the WDM power-policy
