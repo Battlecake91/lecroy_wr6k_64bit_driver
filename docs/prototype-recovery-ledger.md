@@ -94,7 +94,80 @@ apply only to the measured build and configuration.
 7. Resume optional compatibility and certification work only after the
    owner explicitly approves the next scope.
 
-## 4. Open evidence gaps
+## 4. Direct source comparison and proposed first milestone
+
+Compared September reference `27fcb8c50ed7fb6a8dedc82800ffe382da17f689`
+with the actual Batch 37 driver source `5fe3c025044cf42d5b8a042510d45dc5a430b2bd`
+(685 commits ahead). The latter is the package driver-source commit,
+not the later documentation/launcher head. Git compare reports no
+changed include files. Selected source blobs:
+
+| File | September blob | November blob | Lines Sep / Nov |
+| --- | --- | --- | --- |
+| driver/Ioctl.c | e2efb7630439f6f2321c2d5c96c8ecc2d3360700 | a77d6387993084be088c8dfcbf80903c4aba7032 | 4621 / 5623 |
+| driver/Acquisition.c | 9767bf8641f670b0b4c216822d0480c708999a76 | cc099f604335d1e5970bb856eda05ab338f8996b | 874 / 1412 |
+| driver/Device.c | a811ee25157d0a1756364832eeb10893a15df098 | 7e21c67aeabe95c47aa9a5915e86ea1cc2b637a6 | 606 / 857 |
+| driver/Driver.c | 0907cded45c5103a3e62bfc9ab43c6caf8e0b965 | e817f50094073f60f17b89b773ae6eb6493ec073 | 281 / 404 |
+| driver/LecS65Drv.h | 6b6a1c5495264238cb263222a2b8c722e67f3101 | 1fade43512849f324cdd4c0cfed25ca2e86fc11d | 361 / 490 |
+
+Function-body text comparison (not a behavioral execution test) shows
+`LecJtagExecute`, `LecJtagWriteOnly`, `LecLegacySpiSelect`,
+`LecLegacySpiWrite`, `LecApplyMamConfigRecord`, `LecTransportSend`,
+`LecLegacyTimerArmOrExtend`, `LecDallasReadMemory`,
+`LecResetLegacyInterruptState`, `LecBuildSourceMdlChain`,
+`LecFindTransferOwned`, `LecConnectInterrupt`, `LecDisconnectInterrupt`,
+`LecHandleStartDevice` and `LecRunLegacyStartupProbe` unchanged.
+Their callers and shared state may nevertheless differ. Do not rewrite
+these proven functions without specific evidence. No direct SPI/JTAG
+helper rewrite explains the relay regression.
+
+| Source boundary | Verified delta | Proposed treatment |
+| --- | --- | --- |
+| Ioctl.c: LecIoctlCfDc2110, Sep 2340+, Nov 2530+ | Additional family-2 0x03 handling, owner/file/cancel args, MTT dispatch, masked INTEN update, receive interrupt helper, timeout/framing failure branches, unknown-active stop. Other inspected opcode bodies including SPI/JTAG unchanged. | Keep September control behavior; integrate ownership and terminal-error guards only as required. Evaluate 0x03 separately, not a general control rewrite. |
+| Ioctl.c: LecTransportReceive, Sep 788+, Nov 806+ | Timeout parameter and continuation timeout handling added. | Compare successful response lengths/timing against baseline traces; keep established default receive behavior unless a specific compatibility fix is demonstrated. |
+| Ioctl.c: LecIoctlAcquireBufferedOneChannel, Sep 3385+, Nov 4139+; LecExecuteWdmMamTransfer, Nov 3781+ | Registered CPU-PFN descriptor replaced by per-request WDM mapping and executor. MAM configuration words, cached MAMDAT/MAMSEQ, block-size and launch-count formulas retained in inspected normal path. SGTA source, transfer selection/arm/GO and completion retirement differ. | Reuse correct adapter mapping/lifetime components only after comparing transfer bytes/layout, direction, completion and user-visible response; preserve baseline configuration and IOCTL semantics. |
+| Ioctl.c: LecExecuteLegacyMttTransferLocked, Sep 1784+; LecExecuteWdmMttTransfer, Nov 3971+ | Mapping and completion changed; November executor restricted to a specific observed MTT request shape. | Audit historical supported MTT shapes and preserve observed behavior; safe mapping required for both DMA paths. |
+| Acquisition.c: LecBuildDescriptorTable, Sep 116+; DmaLayout.c | September uses MDL PFNs for descriptor-table and data addresses. November encoder consumes device logical segments, splits at page boundaries, validates total bytes/range. | Required mapping correction. Review descriptor-format equivalence and mapping direction/cache synchronization offline. No fallback to CPU-PFN DMA. |
+| Acquisition.c: LecInterruptService / LecInterruptDpc, Sep 503/674+, Nov 916/1096+ | New physical-completion generation tracking and DPC lifetime lock for selected transfer; legacy event/HWInt processing still present. | Keep legacy normal event/ack behavior; reuse necessary ownership synchronization and generation rules after review. |
+| Device.c: LecS65Pnp / LecS65Power; Driver.c: AddDevice/Create/Close/PassThrough | Admission/rundown, removal, adapter ownership and power work; start probe/BAR routines unchanged. | Retain necessary lifetime fixes as a coherent dependency of safe mappings; defer unrelated power feature expansion. |
+| Ioctl.c: LecOneWireIssue / LecDallasReadId | Later all-ones/failure handling changed. | Candidate failure-path-only fix after checking historical source; no new Dallas feature. |
+| SetOneRegister and optional later features | Additional dispatch/register-control paths. | Defer until functional baseline recovered. |
+
+### Proposed implementation boundaries, pending owner review
+
+A. Start from the pinned September commit. Keep control/configuration,
+SPI/JTAG, transport framing, timer, legacy events and normal acquisition
+configuration unchanged except for a documented dependency. Use later
+code as a reference, not a wholesale merge.
+
+B. Integrate the minimum coherent mapping and lifetime repair: Windows
+DMA adapter mappings and descriptor construction, per-transfer/file
+ownership, correct normal completion and failure propagation, terminal
+uncertainty retention, and admission/remove/IRQ/DPC/timer synchronization.
+The later tested WDM components are candidates, not approved verbatim.
+Before changing code, finish the precise dependency/behavior audit for
+the selected components; do not create a third DMA architecture.
+
+C. Review isolated failure-only or protocol fixes (Dallas all-ones,
+family-2 0x03, INTEN ownership) against September behavior. Include only
+those required for this milestone and supported by specific evidence.
+
+D. Use existing private traces for offline comparison and focused tests
+of descriptor equivalence, IOCTL response framing, normal event ordering
+and lifetime. Keep capture/tool improvements separate. Do not use
+repeated budget increments or a new live run to discover basic behavior.
+
+E. One subsequent owner-approved functional milestone test, as defined in
+the contract; no regression acceptance based only on transfer counts.
+
+This is the first source-backed comparison, not a completed proof of
+all DMA mapping dependencies or root cause of the relay regression.
+The source reference is pinned by immutable commit and the five core
+blob IDs above; the September installed binary/build manifest has not
+been independently recovered here. No source, build, signing or hardware
+change has been made by this analysis.
+
+## 5. Open evidence gaps
 
 Exact installed September SYS/source identity; detailed historical
 per-feature timings and tolerances; complete comparison of both driver
