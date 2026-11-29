@@ -385,9 +385,18 @@
   0xF7CBFE00/0xF7CC0000/0xF7CBFC00 match allocated resources.
   IRQ line/allocation 19, pin 1, INTx enabled. Four-byte replies:
   FVER=2, ACQFVER=3, ONEWIRE=2 (BUSY clear).
-  Evidence: Batch37-HardwarePreflight-01. The authorized GUI session
-  remains unused; waveform correctness and sustained acquisition
-  remain unproven.
+  Evidence: Batch37-HardwarePreflight-01.
+  The owner started the authorized Batch 37 GUI session. Screenshot
+  at 21:20:41 local shows C1 AC1M, 10 V/div, zero offset,
+  5 us/div, 500 samples, 10 MS/s and Stop trigger mode, with
+  large positive/negative excursions. Owner reports channel settings
+  cannot be changed. No input stimulus, reproducible setting change,
+  GUI responsiveness measurement or completed capture summary has
+  yet been supplied. The waveform display alone does not establish
+  valid acquisition or full initialization. Determine whether the
+  failure is UI dispatch, a blocked request, protocol-level rejection,
+  budget exhaustion or another cause from existing trace metadata.
+  Treat the one GUI authorization as consumed; no retry authorized.
   Real DebugView finalization and full launcher mock qualification
   remain open. Use a known input stimulus to assess waveform fidelity.
   Private evidence: Batch36-XStreamGui-01.
