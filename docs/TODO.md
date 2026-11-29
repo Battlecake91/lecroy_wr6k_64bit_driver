@@ -9,16 +9,17 @@ This file tracks unfinished work and deferred features. The current, verified ca
   owner, trace system/device SET_POWER ordering, then qualify PCI decode,
   vendor context and IRQ/DMA admission after D0. See the
   [power-management workstream](power-pnp-dma-lifetime.md#separate-power-management-workstream).
-- [ ] **Qualify the first acquisition transition from the cold-boot GUI
-  baseline.** The one normal startup succeeded through hardware detection
-  and event registration with the GUI in trigger `Stop`. The next active
-  capture needs separate approval for one deliberate transition out of
-  Stop, with the existing hardware GO limit. Correlate event ownership,
-  pending-mask latching, the DPC signal decision and the first
-  `85FB/40/01` transaction if reached. A later S3 interval invalidated the
-  previous no-resume baseline. Restore a healthy baseline separately,
-  use the hardened trace tools and keep the FDO launch latch unknown.
-  See the [prepared experiment](handoffs/batch-33-xstream-com-timeout-causality.md#prepared-single-acquisition-from-stop).
+- [ ] **Qualify the observed 128-byte family-2 opcode-`0x03` variant offline.**
+  The current exact-shape gate accepts the 130-byte form and rejects the
+  128-byte form before transport. Verify the shorter record against the
+  original sender, add only the bounded second shape to the shared planner,
+  and preserve the existing fetch timeout, output framing and DMA gates.
+  See the [first measured transport incompatibility](handoffs/batch-33-xstream-com-timeout-causality.md#first-measured-transport-incompatibility).
+- [ ] **Qualify the first deliberate acquisition.** The last GUI exited
+  before Stop and C1 could be confirmed. Once the transport blocker is
+  addressed and a new run is separately approved, establish the GUI baseline
+  and correlate one Single action against the pending query, IRQ/DPC and
+  DMA evidence. Keep the FDO launch count unmeasured.
 
 - [ ] **Restore repeatable waveform acquisition.** Verify a displayed C1
   waveform against a known physical input. If startup reaches the one-launch

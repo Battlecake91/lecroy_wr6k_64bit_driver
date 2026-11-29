@@ -2,6 +2,7 @@
 
 ## XStream acquisition restoration
 
+
 - On 2026-11-29 the owner reported an XStream fatal initialization dialog:
   `CAAcqDescBuilder::Init`, `FAILED to Initialize Memory! NumSeg: 40`,
   description `Timebase Descriptor`. The owner subsequently supplied an
@@ -57,6 +58,18 @@
 - Synthetic close/termination tests reproduced missing-footer cases and
   verified the hardened tracer. See the
   [Batch 33 findings and test](handoffs/batch-33-xstream-com-timeout-causality.md#native-trace-finalization-investigation).
+
+- The earlier 13:52 local-time captured attempt followed a verified cold boot
+  and successful read-only preflight on unchanged
+  `oem109.inf`. The subsequent Single experiment stopped during its only GUI
+  startup, before trigger Stop and C1 could be confirmed. Dallas reads and a
+  130-byte family-2 opcode-`0x03` request succeeded. A fully captured 128-byte
+  variant received six `STATUS_INVALID_DEVICE_REQUEST` responses before the
+  process exited. No operator signal, observed Single press, MAM GO or waveform
+  occurred. The native footer was absent and the kernel collector completed.
+  See the [Single attempt and transport result](handoffs/batch-33-xstream-com-timeout-causality.md#single-attempt-stopped-during-gui-initialization).
+  This capture does not identify the cause of the later owner-reported
+  Timebase Descriptor failure.
 
 - The post-resume snapshot before the cold boot found `1570:0005` in PCI configuration
   space, with Command `0x0000`, Memory Space Enable clear and BAR0–BAR2

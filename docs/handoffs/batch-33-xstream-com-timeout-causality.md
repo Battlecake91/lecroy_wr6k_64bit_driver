@@ -1185,6 +1185,116 @@ trigger path and wait before changing event, IRQ or DMA behavior.
 The [power-management workstream](../power-pnp-dma-lifetime.md#separate-power-management-workstream)
 remains independent.
 
+## Single attempt stopped during GUI initialization
+
+The owner reconfirmed physical isolation of the productive x86 disk
+and separately authorized a full cold boot and `B33-XSTREAM-SINGLE-01`.
+The approved revision was `3a72f8a8bfa8d9622bf66b657e8b78a3e0f88d9e`.
+The active High performance scheme
+`8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c` already reported
+`STANDBYIDLE=0` seconds for both AC and DC. The original output was
+retained. AC was verified as zero again after the boot and after the
+run, so no power setting was changed.
+
+| UTC, 2026-11-29 | Observation |
+| --- | --- |
+| `12:45:49.132` | One full `shutdown.exe /s /t 0` returned 0. |
+| `12:49:12.500` | New Windows boot, Kernel-Boot record 6781, `BootType=0`. No subsequent wake was recorded through postflight. |
+| `12:51:00.507–.699` | One PCI query and three read-only DWORD reads passed. |
+| `12:51:59.136` | Kernel readiness confirmed before launching XStream. |
+| `12:52:01.169` | The native launcher resumed the verified GUI PID 1636 with no argument or COM observer. |
+| `12:52:05.907` | The window acquired the WR6200A title. A subsequent screenshot before exit still showed a black client area without the scope controls. |
+| `12:52:21.025` | First family-2 opcode-`0x03` returned 14 successful bytes for the known 130-byte request. |
+| `12:52:21.060–.077` | Six 128-byte requests of that opcode returned `STATUS_INVALID_DEVICE_REQUEST`. |
+| `12:52:27.991` | Target exited with code 0 before the deadline. No launcher termination or operator close was requested. |
+| `12:58:58.470` | The bounded kernel collector exited 0 and closed its process tree. The outer launcher subsequently exited 1 because the native footer was absent. |
+
+The post-boot PCI header returned `STATUS_SUCCESS`, 64 configuration
+bytes and an 84-byte reply. Command was `0x0006`, status `0x0208`,
+device `1570:0005`, BDF `5:1.0` and IRQ 19, pin 1. BAR0 `0xF7CBFE00`,
+BAR1 `0xF7CC0000` and BAR2 `0xF7CBFC00` agreed with the assigned
+resources. FVER `0x2`, ACQFVER `0x3` and idle ONEWIRE `0x0` each
+returned four bytes and `STATUS_SUCCESS`. The new boot recreated the
+FDO, and its remaining one-shot admission count was not measured.
+
+Dallas ROM-ID and EEPROM reads returned eight and 512 bytes. The
+captured event registrations succeeded, and the application sent
+enable mask `0x02BF`. The verified GUI exited before trigger Stop,
+C1 suitability or a reference waveform could be observed. The
+operator was never signaled to press `SINGLE`. Zero presses were
+observed, and there was no explicit or deliberate acquisition action.
+No `85FB/40/01` pending-status query, corresponding `0x0080`
+acknowledgement, MAM request, launch-limit denial, MAM GO,
+corresponding IRQ/DPC completion, DMA retirement or MTT request was
+observed. There was no calibration-completion or waveform evidence.
+The process was already gone when a stack sample could have been
+taken. Neither another startup nor a reboot was attempted.
+
+### First measured transport incompatibility
+
+Both trace layers corroborate the 130-byte success and the six
+128-byte rejections on the LeCroy PCI handle. All six rejected
+requests had the same fully captured bytes. No command-body bytes
+are published. Their input frames are complete rather than cut off:
+
+| Family 2 opcode `0x03` | A5FB command payload / output | 85FB fetch offset / payload / output | Outcome |
+| --- | --- | --- | --- |
+| 130-byte input, 14-byte capacity | 112 / 6 | 120 / 2 / 8 | `STATUS_SUCCESS`, 14 bytes, command and fetch statuses zero, protocol word zero |
+| 128-byte input, 14-byte capacity | 110 / 6 | 118 / 2 / 8 | Six `STATUS_INVALID_DEVICE_REQUEST`, zero kernel-returned bytes |
+
+Both use type 3 and a `40/00` fetch. For the first rejection the native
+record contains a stale implausible information field. The kernel's
+`Information=0` is authoritative. The installed source
+`50530b8d88cfee36ec23b8648611a4bafd6dfc4e` uses
+`LecCfDc2110PlanFamily2Opcode03` at its whitelist and dispatch
+boundaries. The whitelist requires a 112-byte opcode-`0x03` payload,
+and its generic fallback does not admit family-2 opcode `0x03`.
+The 110-byte form is therefore rejected before board transport.
+The kernel completes it with `STATUS_INVALID_DEVICE_REQUEST`.
+The subsequent trace still shows successful family-1 `0x96`
+transactions. The rejections establish a compatibility gap, and
+the available trace does not prove that they caused the process exit.
+
+The recovered x86 `FUN_000166A8` calls common sender `FUN_00016168` for
+this opcode. The sender passes the declared command payload length plus
+two signature bytes onward, with no 112-byte constant in that helper.
+The native implementation task is to qualify the 128-byte form against
+the original parsing path offline and add a second exact, bounded frame
+to the existing shared planner. Retain the complete-record and type
+checks, companion `85FB/40/00` shape, 14-byte output, and ten-second
+companion wait. Derive transport length from its validated payload
+(112 or 114 bytes including the signature), with synthetic tests for
+both accepted forms and malformed variants. Preserve the opaque
+body and the existing DMA and event gates. No raw live replay,
+relaxed opcode-wide whitelist, or repeated-MAM candidate is justified
+by this run. Keep the current signed driver installed pending separate
+qualification and authorization.
+
+### Evidence integrity and final state
+
+The hardened hook produced a readable 3,973-record native prefix
+plus header, with 505 successful WR6k completions and the six
+rejections. It still produced no footer despite target exit 0 and
+parent flush success, so classification remains `UNKNOWN_TERMINATION`.
+The trace does not show whether XStream self-terminated or detach
+otherwise failed. The kernel collector's completed status is separate
+from native stream completeness and the acquisition outcome.
+
+Passive postflight at `13:56:03.884Z` found the same boot and wake
+record, device OK/problem zero, running service and unchanged
+`oem109.inf` `0.2026.1126.1` with SYS SHA-256
+`6596BF9F486DABE2A3D1CF36AE8906DB24663381D724B85CB42C34777F3D3D75`.
+No XStream, DebugView, CDB or DebugView driver service remained.
+The capture interval had no matching target Kernel-PnP, Code
+Integrity, WHEA, service, or application crash/hang record.
+
+| Private evidence | SHA-256 |
+| --- | --- |
+| Cold-boot and read-only manifest, 33 verified files | `3019B5A0A7A908E4E5BD516E507B325EA6032784F748983AC813A463CCC594BB` |
+| GUI and dispatch manifest, 38 verified files | `B25C59AA0CEE07BFE3E7570DBAC6E250E04A4A30758D965D7A2ADADE0CB4EDAF` |
+| Kernel raw capture | `B299F381B2FB04AD52A4C82101A9D4EDAB64D7FD54F08F847AC35C8AD0AF9DBB` |
+| Native IOCTL prefix | `454A2B654F9A36ACDF489582A88CA8C094CE76B03A7C0AFD71B60A498CA16427` |
+
 ## Repository state
 
 - Starting commit: `f1bbd89dfa57fdac8b74641f859e443456c18ca3`.
