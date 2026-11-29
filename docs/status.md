@@ -190,11 +190,37 @@
   0xF7CBFC00 match allocated resources; IRQ 19, pin 1, INTx enabled.
   Four-byte register replies: FVER=2, ACQFVER=3, ONEWIRE=2 (BUSY
   clear). Private evidence: Batch35-HardwarePreflight-01.
-  The FDO admission count and actual Batch 35 DMA results remain
-  unmeasured. One authorized captured GUI startup remains pending. No reboot, retry or deliberate
-  Single action is authorized. Limit 16 is a qualification budget,
-  not a full-startup guarantee.
-  Preserve WDM mapping, completion and unknown-active quarantine.
+- Batch 35's one authorized GUI attempt began at
+  2026-11-29T17:56:52.4792029Z. Passive preflight and capture readiness
+  passed. At 18:00:43.777–18:00:43.830 UTC all 16 shared admissions
+  completed with status 0, completed=1, released=1, quarantined=0:
+  two 3,072-byte MAM, twelve 21,504-byte MAM and two 1,024-byte MTT.
+  The MTT protocol response was 0 on both opcode-0x51 calls.
+  The larger MAM requests used five to seven SG segments and seven
+  to eight descriptors, including repeated registrations/tokens and
+  different device-logical mappings. Tokens 1, 2, 4, 5, 6, 8, 9 and 10
+  each completed twice. Two further 3,072-byte MAM requests were
+  denied at limit 16 (STATUS_DEVICE_BUSY, completed=0, released=1,
+  quarantined=0), despite the known misleading launchDenied=0 field.
+  At 19:00:44 local XStream displayed the same Segment Descriptor
+  CAAcqDescBuilder::Init / FAILED to Initialize Memory! NumSeg: 40
+  error and wrote LecMiniDump146.dmp. The explicit finite-budget
+  denial is again the observed blocker; waveform data correctness
+  and full initialization are not proven. Native capture classification
+  was UNKNOWN_TERMINATION, GUI runner exit 1, outer collector PASS.
+  No complete native trace summary has yet been provided.
+  The owner reported a prolonged wait after XStream exit. The outer
+  launcher waits for Complete-CaptureJob even after GUI runner
+  failure, with a configured 420-second capture duration; that
+  explains a plausible remaining fixed capture interval, not a
+  demonstrated kernel hang. Inspect existing result timestamps
+  before attributing the delay. One GUI authorization consumed.
+  No further live attempts, reboot or deliberate Single authorized.
+  A finite offline Batch 36 candidate with limit 2048 is proposed
+  to cover the scale of the earlier prototype's 1,261 MAM and 114
+  MTT calls in one capture, not as evidence of current startup
+  requirements or authorization for live use. Preserve all
+  WDM mapping, completion and unknown-active quarantine checks.
 - Synthetic close/termination tests reproduced missing-footer cases and
   verified the hardened tracer. See the
   [Batch 33 findings and test](handoffs/batch-33-xstream-com-timeout-causality.md#native-trace-finalization-investigation).
