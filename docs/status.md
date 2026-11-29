@@ -263,8 +263,27 @@
   IRQ line/allocation 19, pin 1, INTx enabled. Four-byte replies:
   FVER=2, ACQFVER=3, ONEWIRE=2 (BUSY clear).
   Private evidence: Batch36-HardwarePreflight-01.
-  Current DMA admission count and live Batch 36 behavior remain
-  unmeasured. The one GUI startup authorization remains unused.
+- Batch 36's authorized captured GUI startup began at
+  2026-11-29T18:54:23.8402861Z. Passive preflight and capture readiness
+  passed. The owner reports one Single acquisition with suspect data,
+  followed by a fatal error upon switching to Auto trigger. The
+  screenshot shows the C1 trace, 2 V/div, 50 ns/div, 2.50 kS,
+  5.0 GS/s, with a pulse train followed by a noise-like region.
+  Signal integrity and sample validity are not established; the
+  input stimulus is not documented. At 19:56:16 local the fatal
+  CAAcqDescBuilder::Init / FAILED to Initialize Memory! NumSeg: 40
+  dialog specified Timebase Descriptor, not the earlier Segment
+  Descriptor, and reported LecMiniDump147.dmp. Native capture
+  classification UNKNOWN_TERMINATION was reported; the owner
+  observed a prolonged PowerShell wait after exit. The outer
+  collector's final result is not yet supplied. Its fixed 420-second
+  capture interval may account for the wait but a hang is not ruled out.
+  Private evidence: Batch36-XStreamGui-01. No native/kernel summary
+  yet; remaining DMA admissions, denial status, completion, mapping
+  retirement and quarantine are not established. One startup
+  authorization consumed. No retry or further hardware actions
+  authorized; first analyze existing capture metadata and logs.
+  Do not change the DMA budget on the basis of the screenshot alone.
   No retry, reboot or deliberate Single action is authorized.
   Preserve all WDM mapping, completion and unknown-active quarantine
   checks. Full initialization and waveform correctness remain unproven.
