@@ -950,6 +950,23 @@ Test-Contract "regular MAM acquisition has a separate kernel launch limit" {
     $packageBuildText -match 'MamLaunchLimit and FirstMamExperimentOnly are mutually exclusive'
 }
 
+Test-Contract "WDM-v3 MTT is default-off and shares the bounded MAM admission budget" {
+    $driverProjectText -match '<LecWdmV3MttDma Condition=.*?>false</LecWdmV3MttDma>' -and
+    $driverProjectText -match 'LECS65_ENABLE_WDM_V3_MTT_DMA=1' -and
+    $ioctlText -match '#define LECS65_ENABLE_WDM_V3_MTT_DMA 0' -and
+    $ioctlText -match '(?s)#if LECS65_ENABLE_WDM_V3_MTT_DMA &&.*?LECS65_MAM_LAUNCH_LIMIT <= 0.*?#error' -and
+    $ioctlText -match '(?s)LecExecuteWdmMttTransferLocked\(.*?Transfer->DataBytes != 0x400UL \|\| LaunchUnits != 0x80.*?LecDmaPnpExecuteLegacyTransfer\(.*?LecValidateMamLaunchLimit, LecExecuteWdmMttTransfer,.*?LecMarkDmaUnknownActive'
+}
+
+Test-Contract "WDM-v3 MTT uses logical descriptors and matched completion" {
+    $body = [regex]::Match($ioctlText, '(?s)LecExecuteWdmMttTransfer\(.*?\n\}')
+    $body.Success -and
+    $body.Value -match 'WRITE_REGISTER_ULONG\(sgta, DescriptorTable.LowPart\)' -and
+    $body.Value -match 'LecLaunchSelectedDma\(' -and
+    $body.Value -match '(?s)Outcome->GoCommitted = dmaLaunched.*?LecDmaCompletionFinishCleanup.*?Outcome->CompletionObserved.*?LecDeselectDmaTransfer' -and
+    $body.Value -notmatch 'DescriptorTablePhysical|MmGetPhysicalAddress'
+}
+
 Test-Contract "package signing is opt-in and thumbprint-bound" {
     $packageBuildText -match '\[switch\]\$Sign' -and
     $packageBuildText -match 'CertificateThumbprint is required with -Sign' -and
