@@ -36,5 +36,6 @@ is approved.
   [prototype-recovery-ledger.md](prototype-recovery-ledger.md).
 
 **Immediate regression:** Owner reports XStream no longer recognizes the
-scope. Freeze development; establish actual installed binary and PnP/service
-state before any correction. Cause and current installed package unverified.
+scope. Snapshot confirms old Batch 37 (oem113.inf), PnP OK, service
+Running, expected on-disk SYS hash. Recovery candidate remains uninstalled.
+Cause inside XStream/driver interaction unverified; freeze optional work.

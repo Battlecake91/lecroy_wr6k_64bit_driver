@@ -572,3 +572,18 @@ First obtain a read-only device/service/package snapshot and determine
 whether recognition fails at PCI/PnP, driver startup or XStream. No new
 build, package modification, installation or hardware command is
 performed or authorized by this report.
+
+## Recognition regression: installed identity confirmed (2026-11-30)
+
+Owner's read-only snapshot confirms the PCI S65 device is present with
+PnP OK/CM_PROB_NONE, oem113.inf version 0.2026.1129.4, LecS65AcqDrv
+Running/OK exit code 0, and on-disk SYS SHA-256
+E674683582D202D2362AC28F5B79400A95FEE449EA98FCD4EC07958B6A0ADB76.
+This is the old Batch 37 package, not the signed September-based recovery
+candidate. The filtered System events contain only XStream power scheme
+notifications, not a reported PnP or service startup failure. XStream
+recognition failure remains owner-reported; its precise cause is unknown.
+The recovery candidate has not been installed or physically tested.
+A stale/exhausted or closed DMA admission state on the old driver is a
+possible explanation, not established by this snapshot. No new code,
+package installation or device command follows from this observation.
