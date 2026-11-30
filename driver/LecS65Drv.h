@@ -16,6 +16,7 @@
 #define LECS65_TRACE_PREVIEW_BYTES 256
 #define LECS65_TRACE_OUTPUT_PREVIEW_BYTES 128
 #define LECS65_DMA_TABLE_BYTES 0x33000
+#define LECS65_DMA_MAM_MAX_TRANSFER_BYTES 0x01000000
 #define LECS65_DMA_MAX_TRANSFER_BYTES 0x06000000
 #define LECS65_DMA_MDL_CHUNK_BYTES 0x02000000
 #define LECS65_ONEWIRE_OFFSET 0x40
@@ -201,12 +202,10 @@ typedef struct _LECS65_TRANSFER {
     ULONG TotalBytes;
     ULONG DataBytes;
     PMDL SourceMdlChain;
-    PVOID DescriptorBuffer;
-    PMDL DescriptorMdl;
-    ULONG DescriptorTablePhysical;
     ULONG TotalDwords;
     ULONGLONG DmaGeneration;
     BOOLEAN DmaUnsafeToFree;
+    volatile LONG QuarantineOwnership;
     KEVENT CompletionEvent;
 } LECS65_TRANSFER, *PLECS65_TRANSFER;
 
@@ -217,11 +216,15 @@ typedef struct _LECS65_FILE_CONTEXT {
     PEPROCESS OwnerProcess;
 } LECS65_FILE_CONTEXT, *PLECS65_FILE_CONTEXT;
 
+struct _LECS65_DMA_PNP_PUBLICATION;
+typedef struct _LECS65_DMA_PNP_PUBLICATION LECS65_DMA_PNP_PUBLICATION, *PLECS65_DMA_PNP_PUBLICATION;
+
 typedef struct _LECS65_DEVICE_EXTENSION {
     PDEVICE_OBJECT Self;
     PDEVICE_OBJECT PhysicalDeviceObject;
     PDEVICE_OBJECT LowerDeviceObject;
     IO_REMOVE_LOCK RemoveLock;
+    PLECS65_DMA_PNP_PUBLICATION DmaPnpPublication;
     KSPIN_LOCK IoAdmissionLock;
     KEVENT IoIdleEvent;
     ULONG ActiveIoctls;

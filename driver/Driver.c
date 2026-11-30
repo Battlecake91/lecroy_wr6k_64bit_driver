@@ -1,4 +1,5 @@
 #include "LecS65Drv.h"
+#include "DmaPnpPublication.h"
 #include <stdarg.h>
 
 const GUID g_LecS65InterfaceGuids[LECS65_INTERFACE_COUNT] = {
@@ -163,6 +164,13 @@ LecS65AddDevice(
         LecTrace("AddDevice: IoAttachDeviceToDeviceStack failed\n");
         IoDeleteDevice(deviceObject);
         return STATUS_NO_SUCH_DEVICE;
+    }
+
+    status = LecDmaPnpPublicationCreate(PhysicalDeviceObject, &devExt->DmaPnpPublication);
+    if (!NT_SUCCESS(status)) {
+        IoDetachDevice(devExt->LowerDeviceObject);
+        IoDeleteDevice(deviceObject);
+        return status;
     }
 
     deviceObject->Flags |= DO_POWER_PAGABLE;

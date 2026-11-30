@@ -429,7 +429,10 @@ LecDmaPnpExecuteLegacyTransfer(
         status = STATUS_SUCCESS;
     }
     KeReleaseSpinLock(&Stage->Lock, irql);
-    if (!NT_SUCCESS(status)) goto Exit;
+    if (!NT_SUCCESS(status)) {
+        LecDmaPnpLeaveCall(Stage);
+        return status;
+    }
 
     transaction = &Stage->LegacyTransferTransaction;
     LecDmaTransactionInitialize(transaction);
@@ -476,9 +479,16 @@ LecDmaPnpExecuteLegacyTransfer(
     mappingOwned = (BOOLEAN)NT_SUCCESS(status);
     txResult = LecDmaTransactionMappingComplete(
         transaction, generation, token, NT_SUCCESS(status));
-    if (!NT_SUCCESS(status) || txResult != LecDmaTxOk) {
-        goto TransactionFailure;
+    if (!NT_SUCCESS(status)) {
+        /* A failed map can retain storage if quarantine won the race. */
+        if (LecDmaPnpQuarantineRequested(Stage) ||
+            InterlockedCompareExchange(&Stage->SyncOwner.QuarantineRequested, 0, 0)) {
+            (void)LecDmaPnpQuarantineUnknownActive(Stage);
+            Result->Quarantined = TRUE;
+        }
+        goto Exit;
     }
+    if (txResult != LecDmaTxOk) goto TransactionFailure;
     LecDmaPnpSetLegacyMappingToken(Stage, token);
     Result->MappingToken = token;
 
@@ -599,6 +609,7 @@ CancelAndRelease:
         if (!NT_SUCCESS(cleanupStatus)) {
             status = cleanupStatus;
             (void)LecDmaPnpQuarantineUnknownActive(Stage);
+            Result->Quarantined = TRUE;
             goto Exit;
         }
         mappingOwned = FALSE;

@@ -1,4 +1,5 @@
 #include "LecS65Drv.h"
+#include "DmaPnpPublication.h"
 
 VOID
 LecReleaseLegacyEvents(
@@ -468,9 +469,18 @@ LecS65Pnp(
                     status = irqStatus;
                 }
                 else {
-                    devExt->Started = TRUE;
-                    LecSetIoctlAdmission(devExt, TRUE);
-                    LecEnableInterfaces(devExt);
+                    status = LecDmaPnpPublicationStartNoLaunch(
+                        devExt->DmaPnpPublication,
+                        LECS65_DMA_MAM_MAX_TRANSFER_BYTES, LECS65_DMA_TABLE_BYTES);
+                    if (!NT_SUCCESS(status)) {
+                        LecQuiesceDeferredWork(devExt);
+                        LecUnmapBars(devExt);
+                    }
+                    else {
+                        devExt->Started = TRUE;
+                        LecSetIoctlAdmission(devExt, TRUE);
+                        LecEnableInterfaces(devExt);
+                    }
                 }
             }
         }
@@ -512,6 +522,12 @@ LecS65Pnp(
         devExt->Started = FALSE;
         LecReleaseLegacyEvents(devExt);
         LecReleaseAllTransfers(devExt);
+        status = LecDmaPnpPublicationNotifyTeardown(
+            devExt->DmaPnpPublication, LecDmaPnpTeardownStop);
+        if (!NT_SUCCESS(status)) {
+            LecTrace("DMA teardown retained: 0x%08X\n", status);
+            LecSetIoctlAdmission(devExt, FALSE);
+        }
         LecUnmapBars(devExt);
         return LecForwardLockedIrp(devExt, Irp, FALSE);
 
@@ -524,6 +540,12 @@ LecS65Pnp(
         devExt->Started = FALSE;
         LecReleaseLegacyEvents(devExt);
         LecReleaseAllTransfers(devExt);
+        status = LecDmaPnpPublicationNotifyTeardown(
+            devExt->DmaPnpPublication, LecDmaPnpTeardownSurprise);
+        if (!NT_SUCCESS(status)) {
+            LecTrace("DMA teardown retained: 0x%08X\n", status);
+            LecSetIoctlAdmission(devExt, FALSE);
+        }
         LecUnmapBars(devExt);
         return LecForwardLockedIrp(devExt, Irp, FALSE);
 
@@ -539,6 +561,15 @@ LecS65Pnp(
         LecReleaseLegacyEvents(devExt);
         LecReleaseAllTransfers(devExt);
         LecReleaseAllFileContexts(devExt);
+        if (devExt->DmaPnpPublication != NULL) {
+            BOOLEAN retained = FALSE;
+            PLECS65_DMA_PNP_PUBLICATION publication = devExt->DmaPnpPublication;
+            NTSTATUS lifetimeStatus;
+            devExt->DmaPnpPublication = NULL;
+            lifetimeStatus = LecDmaPnpPublicationRemove(publication, &retained);
+            LecTrace("DMA publication REMOVE: status=0x%08X retained=%u\n",
+                lifetimeStatus, retained);
+        }
         LecUnmapBars(devExt);
 
         if (devExt->SymbolicLinkCreated) {

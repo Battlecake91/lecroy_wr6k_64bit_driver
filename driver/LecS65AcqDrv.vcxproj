@@ -105,6 +105,13 @@
   <ItemGroup>
     <ClInclude Include="LecS65Drv.h" />
     <ClInclude Include="DmaCompletion.h" />
+    <ClInclude Include="DmaLayout.h" />
+    <ClInclude Include="DmaAdapterStage.h" />
+    <ClInclude Include="DmaSyncStage.h" />
+    <ClInclude Include="DmaTransaction.h" />
+    <ClInclude Include="DmaPnpStage.h" />
+    <ClInclude Include="DmaPnpPublication.h" />
+    <ClInclude Include="DmaExperimentGate.h" />
     <ClCompile Include="Driver.c" />
     <ClCompile Include="Device.c" />
     <ClCompile Include="PnpIrpLifetime.c" />
@@ -112,6 +119,13 @@
     <ClCompile Include="Acquisition.c" />
     <ClCompile Include="DmaCompletion.c" />
     <ClCompile Include="InterruptControl.c" />
+    <ClCompile Include="DmaLayout.c" />
+    <ClCompile Include="DmaAdapterStage.c" />
+    <ClCompile Include="DmaSyncStage.c" />
+    <ClCompile Include="DmaTransaction.c" />
+    <ClCompile Include="DmaPnpStage.c" />
+    <ClCompile Include="DmaPnpPublication.c" />
+    <ClCompile Include="DmaExperimentGate.c" />
     <ClCompile Include="Ioctl.c" />
     <None Include="LecS65AcqDrv.inf" />
   </ItemGroup>

@@ -1,4 +1,5 @@
 #include "LecS65Drv.h"
+#include "DmaPnpPublication.h"
 
 #define LECS65_BAR0_SGTA   0x040
 #define LECS65_BAR0_IIMTC  0x044
@@ -32,29 +33,24 @@ LecFreeMdlChain(
 static
 VOID
 LecFreeTransfer(
+    _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
     _In_ PLECS65_TRANSFER Transfer
     )
 {
-    /* No abort/idle proof: never return possibly device-owned pages.
-     * This intermediate retention is replaced by the existing publication
-     * owner when the WDM mapping dependency group is integrated.
-     */
+    /* Preserve potentially device-owned storage beyond FDO deletion. */
     if (Transfer->DmaUnsafeToFree) {
-        LecTrace("DMA quarantine: token=%lu retained until system restart\n",
-            Transfer->Token);
+        NTSTATUS retainStatus = STATUS_INVALID_DEVICE_STATE;
+        if (DevExt->DmaPnpPublication != NULL) {
+            retainStatus = LecDmaPnpPublicationRetainLegacyTransfer(
+                DevExt->DmaPnpPublication, &Transfer->Link,
+                &Transfer->QuarantineOwnership);
+        }
+        (void)LecDmaCompletionMarkQuarantined(&DevExt->DmaCompletion,
+            Transfer->DmaGeneration);
+        LecTrace("DMA quarantine: token=%lu retained status=0x%08X\n",
+            Transfer->Token, retainStatus);
         return;
     }
-
-    if (Transfer->DescriptorMdl != NULL) {
-        IoFreeMdl(Transfer->DescriptorMdl);
-        Transfer->DescriptorMdl = NULL;
-    }
-
-    if (Transfer->DescriptorBuffer != NULL) {
-        ExFreePoolWithTag(Transfer->DescriptorBuffer, LECS65_TAG);
-        Transfer->DescriptorBuffer = NULL;
-    }
-
     LecFreeMdlChain(Transfer->SourceMdlChain);
     Transfer->SourceMdlChain = NULL;
 
@@ -225,7 +221,9 @@ LecMarkDmaUnknownActive(
     LecQuarantineInterruptAdmission(DevExt);
     /* Block new hardware work before any secondary notification can fail. */
     LecSetIoctlAdmission(DevExt, FALSE);
-    /* Mapping/publication retention is integrated in the next patch. */
+    if (DevExt->DmaPnpPublication != NULL) {
+        (void)LecDmaPnpPublicationQuarantine(DevExt->DmaPnpPublication);
+    }
 }
 
 static
@@ -285,149 +283,6 @@ LecBuildSourceMdlChain(
     }
 
     *FirstMdl = first;
-    return STATUS_SUCCESS;
-}
-
-static
-NTSTATUS
-LecBuildDescriptorTable(
-    _Inout_ PLECS65_TRANSFER Transfer
-    )
-{
-    PLECS65_DMA_DESCRIPTOR table;
-    PPFN_NUMBER tablePfns;
-    ULONG tablePages;
-    ULONG tableSlot = 0;
-    ULONG totalDwords = 0;
-    PMDL sourceMdl;
-
-    Transfer->DescriptorBuffer = ExAllocatePool2(
-        POOL_FLAG_NON_PAGED,
-        LECS65_DMA_TABLE_BYTES,
-        LECS65_TAG);
-    if (Transfer->DescriptorBuffer == NULL) {
-        return STATUS_INSUFFICIENT_RESOURCES;
-    }
-
-    RtlZeroMemory(
-        Transfer->DescriptorBuffer,
-        LECS65_DMA_TABLE_BYTES);
-
-    Transfer->DescriptorMdl = IoAllocateMdl(
-        Transfer->DescriptorBuffer,
-        LECS65_DMA_TABLE_BYTES,
-        FALSE,
-        FALSE,
-        NULL);
-    if (Transfer->DescriptorMdl == NULL) {
-        return STATUS_INSUFFICIENT_RESOURCES;
-    }
-
-    MmBuildMdlForNonPagedPool(Transfer->DescriptorMdl);
-
-    tablePfns = MmGetMdlPfnArray(Transfer->DescriptorMdl);
-    tablePages = ADDRESS_AND_SIZE_TO_SPAN_PAGES(
-        Transfer->DescriptorBuffer,
-        LECS65_DMA_TABLE_BYTES);
-
-    if (tablePages < 1) {
-        return STATUS_INTERNAL_ERROR;
-    }
-
-    if ((((ULONGLONG)tablePfns[0]) << PAGE_SHIFT) > MAXULONG) {
-        LecTrace(
-            "DMA table first page above 4GiB: PFN=%I64u\n",
-            (ULONGLONG)tablePfns[0]);
-        return STATUS_NOT_SUPPORTED;
-    }
-
-    Transfer->DescriptorTablePhysical =
-        (ULONG)(((ULONGLONG)tablePfns[0]) << PAGE_SHIFT);
-
-    table = (PLECS65_DMA_DESCRIPTOR)Transfer->DescriptorBuffer;
-
-    for (sourceMdl = Transfer->SourceMdlChain;
-         sourceMdl != NULL;
-         sourceMdl = sourceMdl->Next) {
-        PPFN_NUMBER sourcePfns = MmGetMdlPfnArray(sourceMdl);
-        ULONG remaining = MmGetMdlByteCount(sourceMdl);
-        ULONG pageOffset = MmGetMdlByteOffset(sourceMdl);
-        ULONG pageIndex = 0;
-
-        while (remaining != 0) {
-            ULONG bytesThisPage = min(
-                remaining,
-                PAGE_SIZE - pageOffset);
-            ULONGLONG physical =
-                (((ULONGLONG)sourcePfns[pageIndex]) << PAGE_SHIFT) +
-                pageOffset;
-            ULONG pageNumber = tableSlot / 512;
-            ULONG slotInPage = tableSlot % 512;
-
-            if (slotInPage == 511) {
-                ULONGLONG nextTablePage;
-
-                if (pageNumber + 1 >= tablePages) {
-                    return STATUS_BUFFER_OVERFLOW;
-                }
-
-                nextTablePage =
-                    ((ULONGLONG)tablePfns[pageNumber + 1]) << PAGE_SHIFT;
-                if (nextTablePage > MAXULONG) {
-                    LecTrace(
-                        "DMA table chain page above 4GiB: page=%lu PA=%I64X\n",
-                        pageNumber + 1,
-                        nextTablePage);
-                    return STATUS_NOT_SUPPORTED;
-                }
-
-                table[tableSlot].CountDwords = 0;
-                table[tableSlot].PhysicalAddress = (ULONG)nextTablePage;
-                ++tableSlot;
-                ++pageNumber;
-                slotInPage = 0;
-            }
-
-            if (physical > MAXULONG ||
-                physical + bytesThisPage - 1 > MAXULONG) {
-                LecTrace(
-                    "DMA source page above 4GiB: PA=%I64X bytes=%lu\n",
-                    physical,
-                    bytesThisPage);
-                return STATUS_NOT_SUPPORTED;
-            }
-
-            if ((bytesThisPage & 3U) != 0) {
-                return STATUS_DATATYPE_MISALIGNMENT;
-            }
-
-            table[tableSlot].CountDwords = bytesThisPage >> 2;
-            table[tableSlot].PhysicalAddress = (ULONG)physical;
-            totalDwords += bytesThisPage >> 2;
-            ++tableSlot;
-
-            remaining -= bytesThisPage;
-            ++pageIndex;
-            pageOffset = 0;
-        }
-    }
-
-    if ((tableSlot / 512) >= tablePages) {
-        return STATUS_BUFFER_OVERFLOW;
-    }
-
-    table[tableSlot].CountDwords = 0;
-    table[tableSlot].PhysicalAddress = 0;
-
-    Transfer->TotalDwords = totalDwords;
-
-    LecTrace(
-        "DMA descriptor table: token=%lu SGTA=0x%08lX dwords=%lu slots=%lu\n",
-        Transfer->Token,
-        Transfer->DescriptorTablePhysical,
-        Transfer->TotalDwords,
-        tableSlot + 1);
-
     return STATUS_SUCCESS;
 }
 
@@ -500,15 +355,11 @@ LecRegisterTransfer(
         AccessMode,
         &transfer->SourceMdlChain);
     if (!NT_SUCCESS(status)) {
-        LecFreeTransfer(transfer);
+        LecFreeTransfer(DevExt, transfer);
         return status;
     }
 
-    status = LecBuildDescriptorTable(transfer);
-    if (!NT_SUCCESS(status)) {
-        LecFreeTransfer(transfer);
-        return status;
-    }
+    transfer->TotalDwords = dataBytes / sizeof(ULONG);
 
     KeWaitForSingleObject(
         &DevExt->TransferMutex,
@@ -520,13 +371,12 @@ LecRegisterTransfer(
     *Token = transfer->Token;
 
     LecTrace(
-        "TRANSFER register: token=%lu pid=%p user=%p total=%lu data=%lu SGTA=0x%08lX IIMTC=%lu\n",
+        "TRANSFER register: token=%lu pid=%p user=%p total=%lu data=%lu IIMTC=%lu\n",
         transfer->Token,
         transfer->OwnerProcessId,
         transfer->UserBuffer,
         transfer->TotalBytes,
         transfer->DataBytes,
-        transfer->DescriptorTablePhysical,
         transfer->TotalDwords);
     KeReleaseMutex(&DevExt->TransferMutex, FALSE);
 
@@ -596,7 +446,7 @@ LecUnregisterTransfer(
         Token,
         OwnerProcessId);
 
-    LecFreeTransfer(transfer);
+    LecFreeTransfer(DevExt, transfer);
     return STATUS_SUCCESS;
 }
 
@@ -772,7 +622,7 @@ LecCloseFileContext(
     }
     while (!IsListEmpty(&releaseList)) {
         link = RemoveHeadList(&releaseList);
-        LecFreeTransfer(CONTAINING_RECORD(link, LECS65_TRANSFER, Link));
+        LecFreeTransfer(DevExt, CONTAINING_RECORD(link, LECS65_TRANSFER, Link));
     }
 }
 
@@ -843,7 +693,7 @@ LecReleaseAllTransfers(
             break;
         }
 
-        LecFreeTransfer(transfer);
+        LecFreeTransfer(DevExt, transfer);
     }
 }
 

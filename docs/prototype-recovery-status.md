@@ -112,3 +112,31 @@ no alternate mapping backends imported. Default launch gate stays closed.
 Tests are not yet executed. Next: wire the mapping boundary, remove PFN
 construction, and integrate publication with START/STOP/REMOVE. No live
 or installation authorization.
+
+## Patch 4b: WDM mapping boundary (offline / launch closed)
+
+Replaces registration-time PFN descriptor allocation with MDL-only
+registration and the existing WDM synchronous mapping/publication
+dependency group. The existing September MAM setup and MTT operation
+bodies, with patch 3 completion guards, are extracted as callbacks to
+LecDmaPnpExecuteLegacyTransfer. The only SGTA source is the common-buffer
+logical address; original data extent, DWORD count and success response
+shape are retained. No alternative DMA path or PFN fallback remains.
+Default DmaTransaction launch gate remains closed, so this source is
+not a working acquisition driver yet and must not be installed.
+The existing qualified 0x400/0x80 WDM MTT shape remains the only
+admitted shape pending evidence for 0x180 and bounds; this is an open
+compatibility gap, not a new specification.
+
+AddDevice/START/STOP/SURPRISE/REMOVE wire the existing publication
+owner. Unknown-active transfers are retained by publication before
+FDO removal. A failed map may retain resources despite no token; flag
+that condition and prevent another owner clearing a busy transaction.
+No guessed flush or change in DMA direction. The documented
+GetScatterGatherListEx/FreeAdapterObject synchronous release pairing
+does not establish complete cache/bounce-buffer copyback semantics;
+see recovery ledger section 6. This remains a qualification blocker.
+
+Static source integration only. No live test, launch, sign or install.
+Power/query transition coupling, in-flight MMIO surprise exclusion,
+failure paths and offline builds/tests require further review.

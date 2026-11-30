@@ -1,4 +1,5 @@
 #include "LecS65Drv.h"
+#include "DmaPnpPublication.h"
 
 static
 BOOLEAN
@@ -1751,14 +1752,26 @@ LecLegacyTimerArmOrExtend(
     return waitStatus;
 }
 
-static
-NTSTATUS
-LecExecuteLegacyMttTransferLocked(
-    _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
-    _Inout_ PLECS65_TRANSFER Transfer,
-    _In_ USHORT LaunchUnits
-    )
+typedef struct _LECS65_RECOVERY_EXECUTE_CONTEXT {
+    PLECS65_DEVICE_EXTENSION DevExt;
+    PLECS65_TRANSFER Transfer;
+    UCHAR Channel;
+    ULONG Config;
+    USHORT LaunchUnits;
+} LECS65_RECOVERY_EXECUTE_CONTEXT, *PLECS65_RECOVERY_EXECUTE_CONTEXT;
+
+static NTSTATUS
+LecExecuteRecoveryMtt(
+    _Inout_ PVOID Context,
+    _In_ ULONGLONG TransactionGeneration,
+    _In_ PHYSICAL_ADDRESS DescriptorTable,
+    _In_ ULONG DescriptorEntries,
+    _In_ ULONG TransferBytes,
+    _Out_ PLECS65_DMA_LEGACY_TRANSFER_OUTCOME Outcome)
 {
+    PLECS65_RECOVERY_EXECUTE_CONTEXT execute = Context;
+    PLECS65_DEVICE_EXTENSION DevExt = execute->DevExt;
+    PLECS65_TRANSFER transfer = execute->Transfer;
     volatile ULONG* sgta;
     volatile ULONG* iimtc;
     volatile ULONG* iimcl;
@@ -1772,11 +1785,16 @@ LecExecuteLegacyMttTransferLocked(
     BOOLEAN transferSelected = FALSE;
     BOOLEAN transferInterruptEnabled = FALSE;
 
-    if (Transfer == NULL) {
+    USHORT LaunchUnits = execute->LaunchUnits;
+
+    UNREFERENCED_PARAMETER(TransactionGeneration);
+    RtlZeroMemory(Outcome, sizeof(*Outcome));
+    Outcome->Status = STATUS_INVALID_PARAMETER;
+    if (DescriptorEntries < 2 || DescriptorTable.QuadPart < 0 ||
+        (ULONGLONG)DescriptorTable.QuadPart > MAXULONG ||
+        TransferBytes != transfer->DataBytes ||
+        DevExt->DmaUnknownActive || LecIsInterruptHardwareUnavailable(DevExt)) {
         return STATUS_INVALID_PARAMETER;
-    }
-    if (DevExt->DmaUnknownActive || LecIsInterruptHardwareUnavailable(DevExt)) {
-        return STATUS_DEVICE_NOT_READY;
     }
 
     /*
@@ -1799,17 +1817,17 @@ LecExecuteLegacyMttTransferLocked(
 
     WRITE_REGISTER_ULONG(
         sgta,
-        Transfer->DescriptorTablePhysical);
+        DescriptorTable.LowPart);
     WRITE_REGISTER_ULONG(
         iimtc,
-        Transfer->TotalDwords);
+        transfer->TotalDwords);
 
-    KeResetEvent(&Transfer->CompletionEvent);
+    KeResetEvent(&transfer->CompletionEvent);
     (VOID)InterlockedAnd(
         (volatile LONG*)&DevExt->InterruptPendingShadow,
         ~1L);
 
-    status = LecSelectDmaTransfer(DevExt, Transfer, &dmaGeneration);
+    status = LecSelectDmaTransfer(DevExt, transfer, &dmaGeneration);
     if (!NT_SUCCESS(status)) goto Cleanup;
     transferSelected = TRUE;
     if (!LecArmSelectedDma(DevExt, dmaGeneration)) {
@@ -1823,11 +1841,12 @@ LecExecuteLegacyMttTransferLocked(
 
     status = LecLaunchSelectedDma(DevExt, dmaGeneration, iimcl,
         mttrgo, (ULONG)LaunchUnits, &dmaLaunched);
+    Outcome->GoCommitted = dmaLaunched;
     if (!NT_SUCCESS(status)) goto Cleanup;
 
     timeout.QuadPart = -50000000LL;
     status = KeWaitForSingleObject(
-        &Transfer->CompletionEvent,
+        &transfer->CompletionEvent,
         Executive,
         KernelMode,
         FALSE,
@@ -1842,7 +1861,7 @@ Cleanup:
         !LecCancelSelectedDmaArm(DevExt, dmaGeneration)) {
         (void)LecDmaCompletionFinishWait(&DevExt->DmaCompletion,
             dmaGeneration, FALSE);
-        LecMarkDmaUnknownActive(DevExt, Transfer);
+        LecMarkDmaUnknownActive(DevExt, transfer);
         status = STATUS_IO_DEVICE_ERROR;
     }
     if (transferInterruptEnabled) {
@@ -1855,23 +1874,70 @@ Cleanup:
             &DevExt->DmaCompletion, dmaGeneration,
             (BOOLEAN)(status == STATUS_SUCCESS),
             (BOOLEAN)NT_SUCCESS(disableStatus))) {
-        LecMarkDmaUnknownActive(DevExt, Transfer);
+        LecMarkDmaUnknownActive(DevExt, transfer);
         if (status == STATUS_SUCCESS) status = STATUS_IO_DEVICE_ERROR;
     }
     if (transferSelected) {
-        LecDeselectDmaTransfer(DevExt, Transfer, dmaGeneration);
+        LecDeselectDmaTransfer(DevExt, transfer, dmaGeneration);
     }
 
-    LecTrace(
-        "CFDC2110 family1 MTT DMA: token=%lu bytes=%lu SGTA=0x%08lX IIMTC=%lu MTTRGO=%u status=0x%08X\n",
-        Transfer->Token,
-        Transfer->DataBytes,
-        Transfer->DescriptorTablePhysical,
-        Transfer->TotalDwords,
-        (ULONG)LaunchUnits,
-        status);
-
+    Outcome->Status = status;
+    Outcome->CompletionObserved = (BOOLEAN)(dmaLaunched &&
+        status == STATUS_SUCCESS && !transfer->DmaUnsafeToFree);
     return status;
+}
+
+static NTSTATUS
+LecExecuteRecoveryMappedTransfer(
+    PLECS65_RECOVERY_EXECUTE_CONTEXT execute,
+    PFILE_OBJECT FileObject,
+    volatile BOOLEAN* CancelRequested,
+    LECS65_DMA_LEGACY_TRANSFER_EXECUTE Executor)
+{
+    PLECS65_DEVICE_EXTENSION devExt = execute->DevExt;
+    PLECS65_TRANSFER transfer = execute->Transfer;
+    LECS65_DMA_PNP_PUBLICATION_REFERENCE reference = {0};
+    LECS65_DMA_PREPARE_RESULT result = {0};
+    NTSTATUS status;
+
+    if (devExt->DmaPnpPublication == NULL || FileObject == NULL ||
+        devExt->DmaUnknownActive || LecIsInterruptHardwareUnavailable(devExt)) {
+        return STATUS_DEVICE_NOT_READY;
+    }
+    status = LecDmaPnpPublicationAcquire(devExt->DmaPnpPublication, &reference);
+    if (!NT_SUCCESS(status)) return status;
+    status = LecDmaPnpExecuteLegacyTransfer(reference.Parent,
+        transfer->SourceMdlChain, transfer->DataBytes,
+        (ULONG_PTR)transfer->OwnerProcessId, (ULONG_PTR)FileObject,
+        CancelRequested, NULL, Executor, execute, &result);
+    if (result.Quarantined || (result.MappingToken != 0 && !result.MappingReleased)) {
+        LecMarkDmaUnknownActive(devExt, transfer);
+    }
+    (void)LecDmaPnpPublicationRelease(devExt->DmaPnpPublication, &reference);
+    LecTrace("WDM mapping: token=%lu bytes=%lu segments=%lu descriptors=%lu completed=%u released=%u quarantine=%u status=0x%08X\n",
+        transfer->Token, transfer->DataBytes, result.SegmentCount,
+        result.DescriptorEntries, result.CompletionObserved, result.MappingReleased,
+        result.Quarantined, status);
+    return status;
+}
+
+static NTSTATUS
+LecExecuteLegacyMttTransferLocked(
+    PLECS65_DEVICE_EXTENSION DevExt, PLECS65_TRANSFER Transfer,
+    PFILE_OBJECT FileObject, volatile BOOLEAN* CancelRequested, USHORT LaunchUnits)
+{
+    LECS65_RECOVERY_EXECUTE_CONTEXT execute = {0};
+    /* Preserve the existing qualified WDM shape until the historical
+     * 0x180 variant and hardware bounds are independently reviewed. */
+    if (Transfer == NULL || Transfer->DataBytes != 0x400UL ||
+        LaunchUnits != 0x80) {
+        return STATUS_INVALID_PARAMETER;
+    }
+    execute.DevExt = DevExt;
+    execute.Transfer = Transfer;
+    execute.LaunchUnits = LaunchUnits;
+    return LecExecuteRecoveryMappedTransfer(&execute, FileObject,
+        CancelRequested, LecExecuteRecoveryMtt);
 }
 
 static
@@ -2312,6 +2378,8 @@ static
 NTSTATUS
 LecIoctlCfDc2110(
     _In_ PLECS65_DEVICE_EXTENSION DevExt,
+    _In_ PFILE_OBJECT FileObject,
+    _In_opt_ volatile BOOLEAN* CancelRequested,
     _Inout_updates_bytes_(OutputLength) UCHAR* SystemBuffer,
     _In_ ULONG InputLength,
     _In_ ULONG OutputLength,
@@ -2930,6 +2998,7 @@ LecIoctlCfDc2110(
                         hwStatus = LecExecuteLegacyMttTransferLocked(
                             DevExt,
                             transfer,
+                            FileObject, CancelRequested,
                             launchUnits);
 
                         protocolStatus =
@@ -3326,22 +3395,18 @@ Exit:
     return status;
 }
 
-static
-NTSTATUS
-LecIoctlAcquireBufferedOneChannel(
-    _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
-    _Inout_updates_bytes_(OutputLength) UCHAR* SystemBuffer,
-    _In_ ULONG InputLength,
-    _In_ ULONG OutputLength,
-    _Out_ PULONG_PTR Information
-    )
+static NTSTATUS
+LecExecuteRecoveryMam(
+    _Inout_ PVOID Context,
+    _In_ ULONGLONG TransactionGeneration,
+    _In_ PHYSICAL_ADDRESS DescriptorTable,
+    _In_ ULONG DescriptorEntries,
+    _In_ ULONG TransferBytes,
+    _Out_ PLECS65_DMA_LEGACY_TRANSFER_OUTCOME Outcome)
 {
-    ULONG token;
-    UCHAR channelCount;
-    UCHAR pairMarker;
-    UCHAR channel;
-    ULONG config;
-    ULONG requestedBytes;
+    PLECS65_RECOVERY_EXECUTE_CONTEXT execute = Context;
+    PLECS65_DEVICE_EXTENSION DevExt = execute->DevExt;
+    PLECS65_TRANSFER transfer = execute->Transfer;
     ULONG blockBytes;
     ULONG launchCount;
     ULONGLONG dmaGeneration = 0;
@@ -3351,7 +3416,6 @@ LecIoctlAcquireBufferedOneChannel(
     ULONG iimStatus;
     ULONG mamValues[5];
     USHORT sequenceValue;
-    PLECS65_TRANSFER transfer = NULL;
     volatile ULONG* gpioData;
     volatile ULONG* mamData;
     volatile ULONG* mamPgo;
@@ -3368,6 +3432,220 @@ LecIoctlAcquireBufferedOneChannel(
     BOOLEAN transferSelected = FALSE;
     BOOLEAN transferInterruptEnabled = FALSE;
     ULONG i;
+
+    UCHAR channel = execute->Channel;
+    ULONG config = execute->Config;
+    ULONG requestedBytes = TransferBytes;
+
+    UNREFERENCED_PARAMETER(TransactionGeneration);
+    RtlZeroMemory(Outcome, sizeof(*Outcome));
+    Outcome->Status = STATUS_INVALID_PARAMETER;
+    if (DescriptorEntries < 2 || DescriptorTable.QuadPart < 0 ||
+        (ULONGLONG)DescriptorTable.QuadPart > MAXULONG ||
+        TransferBytes != transfer->DataBytes ||
+        DevExt->DmaUnknownActive || LecIsInterruptHardwareUnavailable(DevExt)) {
+        return STATUS_INVALID_PARAMETER;
+    }
+
+    status = LecResolveRegister(DevExt, 1, 0x0C4, &gpioData);
+    if (!NT_SUCCESS(status)) goto Done;
+    status = LecResolveRegister(DevExt, 1, 0x040, &mamData);
+    if (!NT_SUCCESS(status)) goto Done;
+    status = LecResolveRegister(DevExt, 1, 0x044, &mamPgo);
+    if (!NT_SUCCESS(status)) goto Done;
+    status = LecResolveRegister(DevExt, 1, 0x060, &mamSeq);
+    if (!NT_SUCCESS(status)) goto Done;
+    status = LecResolveRegister(DevExt, 1, 0x064, &mamRgo);
+    if (!NT_SUCCESS(status)) goto Done;
+    status = LecResolveRegister(DevExt, 0, 0x040, &sgta);
+    if (!NT_SUCCESS(status)) goto Done;
+    status = LecResolveRegister(DevExt, 0, 0x044, &iimtc);
+    if (!NT_SUCCESS(status)) goto Done;
+    status = LecResolveRegister(DevExt, 0, 0x048, &iimcl);
+    if (!NT_SUCCESS(status)) goto Done;
+    status = LecResolveRegister(DevExt, 0, 0x04C, &iimst);
+    if (!NT_SUCCESS(status)) goto Done;
+    status = LecResolveRegister(DevExt, 0, 0x004, &errs);
+    if (!NT_SUCCESS(status)) goto Done;
+
+    /* FUN_000120DC clears GPIODAT bit 16 before acquisition setup. */
+    gpioValue = READ_REGISTER_ULONG(gpioData);
+    WRITE_REGISTER_ULONG(
+        gpioData,
+        gpioValue & 0xFFFEFFFFUL);
+
+    blockBytes = min(requestedBytes, 0x400UL);
+
+    /*
+     * FUN_00017D20/FUN_00017C16 generate five indexed MAMDAT words:
+     * channel selector, config low/high and block size low/high.
+     */
+    mamValues[0] = 0x0E00UL | (ULONG)channel;
+    mamValues[1] = config & 0xFFFFUL;
+    mamValues[2] = (config >> 16) & 0xFFFFUL;
+    mamValues[3] = blockBytes & 0xFFFFUL;
+    mamValues[4] = (blockBytes >> 16) & 0xFFFFUL;
+
+    if (!DevExt->LegacyMamShadowInitialized) {
+        RtlFillMemory(
+            DevExt->LegacyMamShadow,
+            sizeof(DevExt->LegacyMamShadow),
+            0xFF);
+        DevExt->LegacyMamShadowInitialized = TRUE;
+    }
+
+    for (i = 0; i < RTL_NUMBER_OF(mamValues); ++i) {
+        USHORT data = (USHORT)mamValues[i];
+
+        if (DevExt->LegacyMamShadow[i] != data) {
+            DevExt->LegacyMamShadow[i] = data;
+            WRITE_REGISTER_ULONG(
+                mamData,
+                (i << 16) | (ULONG)data);
+        }
+    }
+
+    WRITE_REGISTER_ULONG(mamPgo, 0x105UL);
+
+    /*
+     * FUN_00017EE0 encodes sequence index 0, final-entry bit 6 and channel.
+     * MAMSEQ owns a separate indexed shadow in the original driver.
+     */
+    sequenceValue = (USHORT)(0x40U | channel);
+
+    if (!DevExt->LegacyMamSeqShadowInitialized) {
+        RtlFillMemory(
+            DevExt->LegacyMamSeqShadow,
+            sizeof(DevExt->LegacyMamSeqShadow),
+            0xFF);
+        DevExt->LegacyMamSeqShadowInitialized = TRUE;
+    }
+
+    if (DevExt->LegacyMamSeqShadow[0] != sequenceValue) {
+        DevExt->LegacyMamSeqShadow[0] = sequenceValue;
+        WRITE_REGISTER_ULONG(mamSeq, (ULONG)sequenceValue);
+    }
+
+    /*
+     * FUN_00012D6A derives MAMRGO as:
+     * requested_bytes / min(requested_bytes, 0x400).
+     */
+    launchCount = requestedBytes / blockBytes;
+    if (launchCount == 0) {
+        status = STATUS_INVALID_PARAMETER;
+        goto Done;
+    }
+
+    /*
+     * FUN_000171DE programs the selected transfer and then waits for INTST
+     * bit 0 to signal transfer->CompletionEvent.
+     */
+    WRITE_REGISTER_ULONG(
+        sgta,
+        DescriptorTable.LowPart);
+    WRITE_REGISTER_ULONG(
+        iimtc,
+        transfer->TotalDwords);
+
+    KeResetEvent(&transfer->CompletionEvent);
+    (VOID)InterlockedAnd(
+        (volatile LONG*)&DevExt->InterruptPendingShadow,
+        ~1L);
+
+    status = LecSelectDmaTransfer(DevExt, transfer, &dmaGeneration);
+    if (!NT_SUCCESS(status)) goto CleanupTransfer;
+    transferSelected = TRUE;
+    if (!LecArmSelectedDma(DevExt, dmaGeneration)) {
+        status = STATUS_INVALID_DEVICE_STATE;
+        goto CleanupTransfer;
+    }
+    transferArmed = TRUE;
+    status = LecUpdateInterruptMask(DevExt, 0, 0x01UL, TRUE);
+    if (!NT_SUCCESS(status)) goto CleanupTransfer;
+    transferInterruptEnabled = TRUE;
+
+    status = LecLaunchSelectedDma(DevExt, dmaGeneration, iimcl,
+        mamRgo, launchCount, &dmaLaunched);
+    Outcome->GoCommitted = dmaLaunched;
+    if (!NT_SUCCESS(status)) goto CleanupTransfer;
+
+    timeout.QuadPart = -50000000LL;
+    status = KeWaitForSingleObject(
+        &transfer->CompletionEvent,
+        Executive,
+        KernelMode,
+        FALSE,
+        &timeout);
+
+    if (status == STATUS_TIMEOUT) {
+        status = STATUS_IO_TIMEOUT;
+    }
+
+CleanupTransfer:
+    if (transferArmed && !dmaLaunched &&
+        !LecCancelSelectedDmaArm(DevExt, dmaGeneration)) {
+        (void)LecDmaCompletionFinishWait(&DevExt->DmaCompletion,
+            dmaGeneration, FALSE);
+        LecMarkDmaUnknownActive(DevExt, transfer);
+        status = STATUS_IO_DEVICE_ERROR;
+    }
+    if (transferInterruptEnabled) {
+        disableStatus = LecUpdateInterruptMask(DevExt, 0x01UL, 0, TRUE);
+        if (NT_SUCCESS(status) && !NT_SUCCESS(disableStatus)) {
+            status = disableStatus;
+        }
+    }
+    if (dmaLaunched && LecDmaCompletionFinishCleanup(
+            &DevExt->DmaCompletion, dmaGeneration,
+            (BOOLEAN)(status == STATUS_SUCCESS),
+            (BOOLEAN)NT_SUCCESS(disableStatus))) {
+        LecMarkDmaUnknownActive(DevExt, transfer);
+        if (status == STATUS_SUCCESS) status = STATUS_IO_DEVICE_ERROR;
+    }
+    if (transferSelected) {
+        LecDeselectDmaTransfer(DevExt, transfer, dmaGeneration);
+    }
+
+    /*
+     * FUN_00012D6A performs this IIM status cleanup after the synchronous
+     * transfer and then reads ERRS.
+     */
+    if (!DevExt->DmaUnknownActive && !LecIsInterruptHardwareUnavailable(DevExt)) {
+        iimStatus = READ_REGISTER_ULONG(iimst);
+        if ((iimStatus & 0x01UL) != 0) {
+            WRITE_REGISTER_ULONG(iimcl, 0UL);
+        }
+        (VOID)READ_REGISTER_ULONG(errs);
+    }
+
+Done:
+    Outcome->Status = status;
+    Outcome->CompletionObserved = (BOOLEAN)(dmaLaunched &&
+        status == STATUS_SUCCESS && !transfer->DmaUnsafeToFree);
+    return status;
+}
+
+static
+NTSTATUS
+LecIoctlAcquireBufferedOneChannel(
+    _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
+    _In_ PFILE_OBJECT FileObject,
+    _In_opt_ volatile BOOLEAN* CancelRequested,
+    _Inout_updates_bytes_(OutputLength) UCHAR* SystemBuffer,
+    _In_ ULONG InputLength,
+    _In_ ULONG OutputLength,
+    _Out_ PULONG_PTR Information
+    )
+{
+    ULONG token;
+    UCHAR channelCount;
+    UCHAR pairMarker;
+    UCHAR channel;
+    ULONG config;
+    ULONG requestedBytes;
+    PLECS65_TRANSFER transfer;
+    LECS65_RECOVERY_EXECUTE_CONTEXT execute = {0};
+    NTSTATUS status;
 
     if (SystemBuffer == NULL ||
         Information == NULL ||
@@ -3442,199 +3720,16 @@ LecIoctlAcquireBufferedOneChannel(
         goto Exit;
     }
 
-    /*
-     * CFDC2124 builds the board descriptor chain before publishing the token.
-     * The x64 builder rejects every source or table physical address above
-     * 4 GiB, so a registered transfer reaching this point is representable by
-     * the board's legacy 32-bit descriptor ABI.
-     */
-    status = LecResolveRegister(DevExt, 1, 0x0C4, &gpioData);
-    if (!NT_SUCCESS(status)) goto Exit;
-    status = LecResolveRegister(DevExt, 1, 0x040, &mamData);
-    if (!NT_SUCCESS(status)) goto Exit;
-    status = LecResolveRegister(DevExt, 1, 0x044, &mamPgo);
-    if (!NT_SUCCESS(status)) goto Exit;
-    status = LecResolveRegister(DevExt, 1, 0x060, &mamSeq);
-    if (!NT_SUCCESS(status)) goto Exit;
-    status = LecResolveRegister(DevExt, 1, 0x064, &mamRgo);
-    if (!NT_SUCCESS(status)) goto Exit;
-    status = LecResolveRegister(DevExt, 0, 0x040, &sgta);
-    if (!NT_SUCCESS(status)) goto Exit;
-    status = LecResolveRegister(DevExt, 0, 0x044, &iimtc);
-    if (!NT_SUCCESS(status)) goto Exit;
-    status = LecResolveRegister(DevExt, 0, 0x048, &iimcl);
-    if (!NT_SUCCESS(status)) goto Exit;
-    status = LecResolveRegister(DevExt, 0, 0x04C, &iimst);
-    if (!NT_SUCCESS(status)) goto Exit;
-    status = LecResolveRegister(DevExt, 0, 0x004, &errs);
-    if (!NT_SUCCESS(status)) goto Exit;
-
-    /* FUN_000120DC clears GPIODAT bit 16 before acquisition setup. */
-    gpioValue = READ_REGISTER_ULONG(gpioData);
-    WRITE_REGISTER_ULONG(
-        gpioData,
-        gpioValue & 0xFFFEFFFFUL);
-
-    blockBytes = min(requestedBytes, 0x400UL);
-
-    /*
-     * FUN_00017D20/FUN_00017C16 generate five indexed MAMDAT words:
-     * channel selector, config low/high and block size low/high.
-     */
-    mamValues[0] = 0x0E00UL | (ULONG)channel;
-    mamValues[1] = config & 0xFFFFUL;
-    mamValues[2] = (config >> 16) & 0xFFFFUL;
-    mamValues[3] = blockBytes & 0xFFFFUL;
-    mamValues[4] = (blockBytes >> 16) & 0xFFFFUL;
-
-    if (!DevExt->LegacyMamShadowInitialized) {
-        RtlFillMemory(
-            DevExt->LegacyMamShadow,
-            sizeof(DevExt->LegacyMamShadow),
-            0xFF);
-        DevExt->LegacyMamShadowInitialized = TRUE;
-    }
-
-    for (i = 0; i < RTL_NUMBER_OF(mamValues); ++i) {
-        USHORT data = (USHORT)mamValues[i];
-
-        if (DevExt->LegacyMamShadow[i] != data) {
-            DevExt->LegacyMamShadow[i] = data;
-            WRITE_REGISTER_ULONG(
-                mamData,
-                (i << 16) | (ULONG)data);
-        }
-    }
-
-    WRITE_REGISTER_ULONG(mamPgo, 0x105UL);
-
-    /*
-     * FUN_00017EE0 encodes sequence index 0, final-entry bit 6 and channel.
-     * MAMSEQ owns a separate indexed shadow in the original driver.
-     */
-    sequenceValue = (USHORT)(0x40U | channel);
-
-    if (!DevExt->LegacyMamSeqShadowInitialized) {
-        RtlFillMemory(
-            DevExt->LegacyMamSeqShadow,
-            sizeof(DevExt->LegacyMamSeqShadow),
-            0xFF);
-        DevExt->LegacyMamSeqShadowInitialized = TRUE;
-    }
-
-    if (DevExt->LegacyMamSeqShadow[0] != sequenceValue) {
-        DevExt->LegacyMamSeqShadow[0] = sequenceValue;
-        WRITE_REGISTER_ULONG(mamSeq, (ULONG)sequenceValue);
-    }
-
-    /*
-     * FUN_00012D6A derives MAMRGO as:
-     * requested_bytes / min(requested_bytes, 0x400).
-     */
-    launchCount = requestedBytes / blockBytes;
-    if (launchCount == 0) {
-        status = STATUS_INVALID_PARAMETER;
-        goto Exit;
-    }
-
-    /*
-     * FUN_000171DE programs the selected transfer and then waits for INTST
-     * bit 0 to signal transfer->CompletionEvent.
-     */
-    WRITE_REGISTER_ULONG(
-        sgta,
-        transfer->DescriptorTablePhysical);
-    WRITE_REGISTER_ULONG(
-        iimtc,
-        transfer->TotalDwords);
-
-    KeResetEvent(&transfer->CompletionEvent);
-    (VOID)InterlockedAnd(
-        (volatile LONG*)&DevExt->InterruptPendingShadow,
-        ~1L);
-
-    status = LecSelectDmaTransfer(DevExt, transfer, &dmaGeneration);
-    if (!NT_SUCCESS(status)) goto CleanupTransfer;
-    transferSelected = TRUE;
-    if (!LecArmSelectedDma(DevExt, dmaGeneration)) {
-        status = STATUS_INVALID_DEVICE_STATE;
-        goto CleanupTransfer;
-    }
-    transferArmed = TRUE;
-    status = LecUpdateInterruptMask(DevExt, 0, 0x01UL, TRUE);
-    if (!NT_SUCCESS(status)) goto CleanupTransfer;
-    transferInterruptEnabled = TRUE;
-
-    status = LecLaunchSelectedDma(DevExt, dmaGeneration, iimcl,
-        mamRgo, launchCount, &dmaLaunched);
-    if (!NT_SUCCESS(status)) goto CleanupTransfer;
-
-    timeout.QuadPart = -50000000LL;
-    status = KeWaitForSingleObject(
-        &transfer->CompletionEvent,
-        Executive,
-        KernelMode,
-        FALSE,
-        &timeout);
-
-    if (status == STATUS_TIMEOUT) {
-        status = STATUS_IO_TIMEOUT;
-    }
-
-CleanupTransfer:
-    if (transferArmed && !dmaLaunched &&
-        !LecCancelSelectedDmaArm(DevExt, dmaGeneration)) {
-        (void)LecDmaCompletionFinishWait(&DevExt->DmaCompletion,
-            dmaGeneration, FALSE);
-        LecMarkDmaUnknownActive(DevExt, transfer);
-        status = STATUS_IO_DEVICE_ERROR;
-    }
-    if (transferInterruptEnabled) {
-        disableStatus = LecUpdateInterruptMask(DevExt, 0x01UL, 0, TRUE);
-        if (NT_SUCCESS(status) && !NT_SUCCESS(disableStatus)) {
-            status = disableStatus;
-        }
-    }
-    if (dmaLaunched && LecDmaCompletionFinishCleanup(
-            &DevExt->DmaCompletion, dmaGeneration,
-            (BOOLEAN)(status == STATUS_SUCCESS),
-            (BOOLEAN)NT_SUCCESS(disableStatus))) {
-        LecMarkDmaUnknownActive(DevExt, transfer);
-        if (status == STATUS_SUCCESS) status = STATUS_IO_DEVICE_ERROR;
-    }
-    if (transferSelected) {
-        LecDeselectDmaTransfer(DevExt, transfer, dmaGeneration);
-    }
-
-    /*
-     * FUN_00012D6A performs this IIM status cleanup after the synchronous
-     * transfer and then reads ERRS.
-     */
-    if (!DevExt->DmaUnknownActive && !LecIsInterruptHardwareUnavailable(DevExt)) {
-        iimStatus = READ_REGISTER_ULONG(iimst);
-        if ((iimStatus & 0x01UL) != 0) {
-            WRITE_REGISTER_ULONG(iimcl, 0UL);
-        }
-        (VOID)READ_REGISTER_ULONG(errs);
-    }
-
-    /* Do not advertise a completed buffer on a failed transfer. */
+    execute.DevExt = DevExt;
+    execute.Transfer = transfer;
+    execute.Channel = channel;
+    execute.Config = config;
+    status = LecExecuteRecoveryMappedTransfer(&execute, FileObject,
+        CancelRequested, LecExecuteRecoveryMam);
     if (status == STATUS_SUCCESS) {
         LecWriteU32(SystemBuffer, requestedBytes);
         *Information = sizeof(ULONG);
     }
-
-    LecTrace(
-        "CFDC2138 one-channel DMA: token=%lu ch=%u config=0x%08lX bytes=%lu SGTA=0x%08lX IIMTC=%lu MAMRGO=%lu status=0x%08X\n",
-        token,
-        (ULONG)channel,
-        config,
-        requestedBytes,
-        transfer->DescriptorTablePhysical,
-        transfer->TotalDwords,
-        launchCount,
-        status);
-
 Exit:
     KeReleaseMutex(&DevExt->TransferMutex, FALSE);
     return status;
@@ -3895,7 +3990,7 @@ LecS65DeviceControl(
                 (const UCHAR*)systemBuffer,
                 inputLength)) {
             status = LecIoctlCfDc2110(
-                devExt,
+                devExt, stack->FileObject, &Irp->Cancel,
                 (UCHAR*)systemBuffer,
                 inputLength,
                 outputLength,
@@ -4426,7 +4521,7 @@ LecS65DeviceControl(
 
     case LECS65_IOCTL_ACQUIRE_BUFFERED:
         status = LecIoctlAcquireBufferedOneChannel(
-            devExt,
+            devExt, stack->FileObject, &Irp->Cancel,
             (UCHAR*)systemBuffer,
             inputLength,
             outputLength,
