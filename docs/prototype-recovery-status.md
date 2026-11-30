@@ -685,3 +685,23 @@ Reuse the verified unchanged INF template and existing WDK tools. Sign
 in a new directory, verify catalog membership and signer, record final
 whole-file hashes. Preserve the old signed candidate and rollback. This
 approval does not authorize installation or hardware execution.
+
+## Explicit mapping candidate signed package (owner output, 2026-11-30)
+
+Package-only signing and verification PASS for build source 54d6433e,
+DriverVer=11/30/2026,0.2026.1130.2. InfVerif before/after catalog creation,
+Inf2Cat (no errors/warnings), SYS/CAT SignTool /pa, SYS catalog membership,
+Authenticode signer identity and unchanged signed SYS after catalog
+creation all passed. Existing Phase2C test signer, no timestamp.
+Final whole-file SHA-256 (Get-FileHash):
+- CAT: AF3B0FF457BA4863F756DEED0A704A0E8BCAB9F5FCD165D85AE2DE51AC2AEBB3
+- INF: 97DA8B8F3C688073F1A872F2A140C0D702705040DFD2482FABE684C41223F4D9
+- SYS: 874BD24D609EACC9E7EDF611702521ACCAB27EE32E6B7914A3497E638CDAC314
+
+SIGNED PACKAGE: PASS (NOT INSTALLED). Package preparation is complete.
+No further optional source changes or repetitive packaging checks.
+Next milestone is separately authorized bounded physical acceptance.
+The explicit map/flush DDI contract is implemented; independent physical
+PCI drain proof is not established by signing, builds or host tests.
+Retain the previous packages. The rejected Batch 37 is not a functional
+fallback. No install or hardware execution authorization in signing approval.
