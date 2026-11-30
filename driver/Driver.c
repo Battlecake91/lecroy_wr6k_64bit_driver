@@ -145,6 +145,8 @@ LecS65AddDevice(
     KeInitializeMutex(&devExt->DallasMutex, 0);
     KeInitializeMutex(&devExt->TransferMutex, 0);
     InitializeListHead(&devExt->TransferList);
+    InitializeListHead(&devExt->FileContextList);
+    KeInitializeSpinLock(&devExt->DmaCompletionLock);
     devExt->NextTransferToken = 0;
     devExt->CurrentTransfer = NULL;
     KeInitializeDpc(&devExt->InterruptDpc, LecInterruptDpc, devExt);
@@ -308,7 +310,9 @@ LecS65Create(
         devExt->Started,
         count);
 
-    status = devExt->Removed ? STATUS_DELETE_PENDING : STATUS_SUCCESS;
+    status = devExt->Removed ? STATUS_DELETE_PENDING :
+        LecAssociateFileContext(devExt, IoGetCurrentIrpStackLocation(Irp)->FileObject,
+            PsGetCurrentProcessId());
     Irp->IoStatus.Status = status;
     Irp->IoStatus.Information = 0;
     IoReleaseRemoveLock(&devExt->RemoveLock, Irp);
@@ -337,12 +341,8 @@ LecS65Close(
 
     LecTrace("CLOSE: pid=%p count=%lld\n", PsGetCurrentProcessId(), count);
 
-    /*
-     * The x86 driver releases process-owned registered transfers on the last
-     * process close. The x64 replacement uses opaque tokens rather than
-     * leaking kernel pointers, and always enforces owner identity.
-     */
-    LecReleaseTransfersForProcess(devExt, PsGetCurrentProcessId());
+    /* CLOSE may execute in a different process than CREATE. */
+    LecCloseFileContext(devExt, IoGetCurrentIrpStackLocation(Irp)->FileObject);
 
     Irp->IoStatus.Status = STATUS_SUCCESS;
     Irp->IoStatus.Information = 0;

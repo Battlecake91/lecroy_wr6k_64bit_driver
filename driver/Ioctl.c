@@ -1833,9 +1833,7 @@ LecExecuteLegacyMttTransferLocked(
         (volatile LONG*)&DevExt->InterruptPendingShadow,
         ~1L);
 
-    (VOID)InterlockedExchangePointer(
-        (PVOID volatile*)&DevExt->CurrentTransfer,
-        Transfer);
+    LecSetCurrentTransfer(DevExt, Transfer);
     transferSelected = TRUE;
 
     currentMask = (ULONG)InterlockedCompareExchange(
@@ -1884,9 +1882,7 @@ Cleanup:
     }
 
     if (transferSelected) {
-        (VOID)InterlockedExchangePointer(
-            (PVOID volatile*)&DevExt->CurrentTransfer,
-            NULL);
+        LecSetCurrentTransfer(DevExt, NULL);
     }
 
     LecTrace(
@@ -3602,9 +3598,7 @@ LecIoctlAcquireBufferedOneChannel(
         (volatile LONG*)&DevExt->InterruptPendingShadow,
         ~1L);
 
-    (VOID)InterlockedExchangePointer(
-        (PVOID volatile*)&DevExt->CurrentTransfer,
-        transfer);
+    LecSetCurrentTransfer(DevExt, transfer);
     transferSelected = TRUE;
 
     currentMask = (ULONG)InterlockedCompareExchange(
@@ -3653,9 +3647,7 @@ CleanupTransfer:
     }
 
     if (transferSelected) {
-        (VOID)InterlockedExchangePointer(
-            (PVOID volatile*)&DevExt->CurrentTransfer,
-            NULL);
+        LecSetCurrentTransfer(DevExt, NULL);
     }
 
     /*
@@ -4420,6 +4412,19 @@ LecS65DeviceControl(
         break;
 
     case LECS65_IOCTL_REGISTER_TRANSFER:
+        {
+            HANDLE ownerProcessId = NULL;
+            status = LecGetFileOwnerProcessId(devExt, stack->FileObject,
+                &ownerProcessId);
+            if (!NT_SUCCESS(status)) {
+                break;
+            }
+            if (ownerProcessId != PsGetCurrentProcessId()) {
+                status = STATUS_ACCESS_DENIED;
+                break;
+            }
+        }
+
         if (systemBuffer == NULL ||
             inputLength != 12 ||
             outputLength < sizeof(ULONG)) {

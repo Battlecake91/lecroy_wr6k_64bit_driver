@@ -533,6 +533,7 @@ LecS65Pnp(
         IoReleaseRemoveLockAndWait(&devExt->RemoveLock, Irp);
         LecReleaseLegacyEvents(devExt);
         LecReleaseAllTransfers(devExt);
+        LecReleaseAllFileContexts(devExt);
         LecUnmapBars(devExt);
 
         if (devExt->SymbolicLinkCreated) {

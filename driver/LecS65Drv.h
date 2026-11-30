@@ -207,6 +207,13 @@ typedef struct _LECS65_TRANSFER {
     KEVENT CompletionEvent;
 } LECS65_TRANSFER, *PLECS65_TRANSFER;
 
+typedef struct _LECS65_FILE_CONTEXT {
+    LIST_ENTRY Link;
+    PFILE_OBJECT FileObject;
+    HANDLE OwnerProcessId;
+    PEPROCESS OwnerProcess;
+} LECS65_FILE_CONTEXT, *PLECS65_FILE_CONTEXT;
+
 typedef struct _LECS65_DEVICE_EXTENSION {
     PDEVICE_OBJECT Self;
     PDEVICE_OBJECT PhysicalDeviceObject;
@@ -243,6 +250,8 @@ typedef struct _LECS65_DEVICE_EXTENSION {
     KMUTEX DallasMutex;
     KMUTEX TransferMutex;
     LIST_ENTRY TransferList;
+    LIST_ENTRY FileContextList;
+    KSPIN_LOCK DmaCompletionLock;
     ULONG NextTransferToken;
     volatile PLECS65_TRANSFER CurrentTransfer;
 
@@ -366,9 +375,21 @@ NTSTATUS LecUnregisterTransfer(
     _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
     _In_ ULONG Token,
     _In_ HANDLE OwnerProcessId);
-VOID LecReleaseTransfersForProcess(
+NTSTATUS LecAssociateFileContext(
     _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
+    _In_ PFILE_OBJECT FileObject,
     _In_ HANDLE OwnerProcessId);
+NTSTATUS LecGetFileOwnerProcessId(
+    _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
+    _In_ PFILE_OBJECT FileObject,
+    _Out_ PHANDLE OwnerProcessId);
+VOID LecCloseFileContext(
+    _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
+    _In_ PFILE_OBJECT FileObject);
+VOID LecReleaseAllFileContexts(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
+VOID LecSetCurrentTransfer(
+    _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
+    _In_opt_ PLECS65_TRANSFER Transfer);
 VOID LecReleaseAllTransfers(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
 PLECS65_TRANSFER LecFindTransferOwned(
     _Inout_ PLECS65_DEVICE_EXTENSION DevExt,

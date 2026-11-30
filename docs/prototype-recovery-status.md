@@ -46,3 +46,31 @@ MMIO exclusion, power transition coordination and full lock-order proof
 remain open. Draining IOCTLs is not proof of bus-idle or safe surprise
 removal. No installation or live operation of this intermediate branch.
 Next: complete lifetime dependencies and safe mapping.
+
+## Patch 2: file-owner lifetime and DPC pointer ownership
+
+September CLOSE used the current process and freed registrations even
+when another file object owned by that process remained open. The
+existing November file-context implementation is adapted to this tree.
+CREATE associates its file object with the creator, retaining a process
+object reference; CLOSE retires inactive registrations only on the last
+associated file object, regardless of CLOSE's executing process.
+REMOVE drains file associations after remove-lock rundown.
+Registration requires the current process to match the file creator;
+this prevents a duplicated handle from creating registrations with no
+matching owner lifetime. Other token lookups retain September's process
+namespace. Registration publication no longer dereferences the transfer
+after dropping TransferMutex.
+
+DmaCompletionLock serializes the DPC's CurrentTransfer dereference/event
+signal with transfer pointer publication/clear. TransferMutex remains
+the selection/retirement serialization boundary. Normal register writes,
+IRQ acknowledgement and protocol responses are unchanged; this pointer
+lock alone does NOT qualify stale completion interrupts.
+
+Static source integration only; no build, installation or live action.
+Open: exact duplicated-handle compatibility, CLEANUP vs CLOSE policy,
+full completion generation/IRQ attribution, unknown-active retention,
+INTEN/power/surprise removal coordination, safe mapping and cache
+visibility. Do not install this intermediate source. Rollback reference:
+cffc7a1ffa1da5ae28c472b6006bccb29479a78a.

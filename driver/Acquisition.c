@@ -340,8 +340,6 @@ LecRegisterTransfer(
         FALSE,
         NULL);
     InsertTailList(&DevExt->TransferList, &transfer->Link);
-    KeReleaseMutex(&DevExt->TransferMutex, FALSE);
-
     *Token = transfer->Token;
 
     LecTrace(
@@ -353,6 +351,7 @@ LecRegisterTransfer(
         transfer->DataBytes,
         transfer->DescriptorTablePhysical,
         transfer->TotalDwords);
+    KeReleaseMutex(&DevExt->TransferMutex, FALSE);
 
     return STATUS_SUCCESS;
 }
@@ -424,44 +423,215 @@ LecUnregisterTransfer(
     return STATUS_SUCCESS;
 }
 
-VOID
-LecReleaseTransfersForProcess(
+NTSTATUS
+LecAssociateFileContext(
     _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
+    _Inout_ PFILE_OBJECT FileObject,
     _In_ HANDLE OwnerProcessId
     )
 {
-    for (;;) {
-        PLECS65_TRANSFER transfer = NULL;
-        PLIST_ENTRY link;
+    PLECS65_FILE_CONTEXT context;
+    NTSTATUS status = STATUS_SUCCESS;
 
-        KeWaitForSingleObject(
-            &DevExt->TransferMutex,
-            Executive,
-            KernelMode,
-            FALSE,
-            NULL);
+    if (FileObject == NULL || OwnerProcessId == NULL) {
+        return STATUS_INVALID_PARAMETER;
+    }
 
-        for (link = DevExt->TransferList.Flink;
-             link != &DevExt->TransferList;
+    context = (PLECS65_FILE_CONTEXT)ExAllocatePool2(
+        POOL_FLAG_NON_PAGED,
+        sizeof(*context),
+        LECS65_TAG);
+    if (context == NULL) {
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+
+    RtlZeroMemory(context, sizeof(*context));
+    context->FileObject = FileObject;
+    context->OwnerProcessId = OwnerProcessId;
+    context->OwnerProcess = PsGetCurrentProcess();
+    ObReferenceObject(context->OwnerProcess);
+
+    KeWaitForSingleObject(
+        &DevExt->TransferMutex,
+        Executive,
+        KernelMode,
+        FALSE,
+        NULL);
+
+    if (DevExt->Removed) {
+        status = STATUS_DELETE_PENDING;
+    }
+    else if (FileObject->FsContext != NULL) {
+        status = STATUS_INVALID_DEVICE_STATE;
+    }
+    else {
+        InsertTailList(&DevExt->FileContextList, &context->Link);
+        FileObject->FsContext = context;
+    }
+
+    KeReleaseMutex(&DevExt->TransferMutex, FALSE);
+
+    if (!NT_SUCCESS(status)) {
+        ObDereferenceObject(context->OwnerProcess);
+        ExFreePool(context);
+    }
+    return status;
+}
+
+NTSTATUS
+LecGetFileOwnerProcessId(
+    _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
+    _In_ PFILE_OBJECT FileObject,
+    _Out_ PHANDLE OwnerProcessId
+    )
+{
+    PLECS65_FILE_CONTEXT context;
+    PLIST_ENTRY link;
+    NTSTATUS status = STATUS_FILE_CLOSED;
+
+    if (FileObject == NULL || OwnerProcessId == NULL) {
+        return STATUS_INVALID_PARAMETER;
+    }
+
+    KeWaitForSingleObject(
+        &DevExt->TransferMutex,
+        Executive,
+        KernelMode,
+        FALSE,
+        NULL);
+
+    context = (PLECS65_FILE_CONTEXT)FileObject->FsContext;
+    for (link = DevExt->FileContextList.Flink;
+         context != NULL && link != &DevExt->FileContextList;
+         link = link->Flink) {
+        PLECS65_FILE_CONTEXT candidate =
+            CONTAINING_RECORD(link, LECS65_FILE_CONTEXT, Link);
+
+        if (candidate == context && candidate->FileObject == FileObject) {
+            *OwnerProcessId = candidate->OwnerProcessId;
+            status = STATUS_SUCCESS;
+            break;
+        }
+    }
+
+    KeReleaseMutex(&DevExt->TransferMutex, FALSE);
+    return status;
+}
+
+VOID
+LecCloseFileContext(
+    _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
+    _Inout_ PFILE_OBJECT FileObject
+    )
+{
+    LIST_ENTRY releaseList;
+    PLECS65_FILE_CONTEXT context = NULL;
+    HANDLE ownerProcessId = NULL;
+    PLIST_ENTRY link;
+    BOOLEAN ownerStillOpen = FALSE;
+
+    if (FileObject == NULL) {
+        return;
+    }
+    InitializeListHead(&releaseList);
+
+    KeWaitForSingleObject(
+        &DevExt->TransferMutex,
+        Executive,
+        KernelMode,
+        FALSE,
+        NULL);
+
+    context = (PLECS65_FILE_CONTEXT)FileObject->FsContext;
+    for (link = DevExt->FileContextList.Flink;
+         context != NULL && link != &DevExt->FileContextList;
+         link = link->Flink) {
+        PLECS65_FILE_CONTEXT candidate =
+            CONTAINING_RECORD(link, LECS65_FILE_CONTEXT, Link);
+
+        if (candidate == context && candidate->FileObject == FileObject) {
+            ownerProcessId = candidate->OwnerProcessId;
+            RemoveEntryList(&candidate->Link);
+            FileObject->FsContext = NULL;
+            break;
+        }
+    }
+
+    if (ownerProcessId != NULL) {
+        for (link = DevExt->FileContextList.Flink;
+             link != &DevExt->FileContextList;
              link = link->Flink) {
-            PLECS65_TRANSFER candidate =
-                CONTAINING_RECORD(link, LECS65_TRANSFER, Link);
-
-            if (candidate->OwnerProcessId == OwnerProcessId &&
-                DevExt->CurrentTransfer != candidate) {
-                RemoveEntryList(link);
-                transfer = candidate;
+            PLECS65_FILE_CONTEXT candidate =
+                CONTAINING_RECORD(link, LECS65_FILE_CONTEXT, Link);
+            if (candidate->OwnerProcessId == ownerProcessId) {
+                ownerStillOpen = TRUE;
                 break;
             }
         }
 
-        KeReleaseMutex(&DevExt->TransferMutex, FALSE);
-
-        if (transfer == NULL) {
-            break;
+        if (!ownerStillOpen) {
+            PLIST_ENTRY next;
+            for (link = DevExt->TransferList.Flink;
+                 link != &DevExt->TransferList;
+                 link = next) {
+                PLECS65_TRANSFER transfer =
+                    CONTAINING_RECORD(link, LECS65_TRANSFER, Link);
+                next = link->Flink;
+                if (transfer->OwnerProcessId == ownerProcessId &&
+                    DevExt->CurrentTransfer != transfer) {
+                    RemoveEntryList(link);
+                    InsertTailList(&releaseList, link);
+                }
+            }
         }
+    }
 
-        LecFreeTransfer(transfer);
+    KeReleaseMutex(&DevExt->TransferMutex, FALSE);
+
+    if (ownerProcessId != NULL) {
+        ObDereferenceObject(context->OwnerProcess);
+        ExFreePool(context);
+    }
+    while (!IsListEmpty(&releaseList)) {
+        link = RemoveHeadList(&releaseList);
+        LecFreeTransfer(CONTAINING_RECORD(link, LECS65_TRANSFER, Link));
+    }
+}
+
+VOID
+LecReleaseAllFileContexts(
+    _Inout_ PLECS65_DEVICE_EXTENSION DevExt
+    )
+{
+    LIST_ENTRY releaseList;
+
+    InitializeListHead(&releaseList);
+    KeWaitForSingleObject(
+        &DevExt->TransferMutex,
+        Executive,
+        KernelMode,
+        FALSE,
+        NULL);
+
+    while (!IsListEmpty(&DevExt->FileContextList)) {
+        PLIST_ENTRY link = RemoveHeadList(&DevExt->FileContextList);
+        PLECS65_FILE_CONTEXT context =
+            CONTAINING_RECORD(link, LECS65_FILE_CONTEXT, Link);
+        if (context->FileObject != NULL &&
+            context->FileObject->FsContext == context) {
+            context->FileObject->FsContext = NULL;
+        }
+        InsertTailList(&releaseList, link);
+    }
+
+    KeReleaseMutex(&DevExt->TransferMutex, FALSE);
+
+    while (!IsListEmpty(&releaseList)) {
+        PLIST_ENTRY link = RemoveHeadList(&releaseList);
+        PLECS65_FILE_CONTEXT context =
+            CONTAINING_RECORD(link, LECS65_FILE_CONTEXT, Link);
+        ObDereferenceObject(context->OwnerProcess);
+        ExFreePool(context);
     }
 }
 
@@ -488,7 +658,7 @@ LecReleaseAllTransfers(
                 Link);
         }
 
-        DevExt->CurrentTransfer = NULL;
+        LecSetCurrentTransfer(DevExt, NULL);
         KeReleaseMutex(&DevExt->TransferMutex, FALSE);
 
         if (transfer == NULL) {
@@ -710,8 +880,9 @@ LecInterruptDpc(
         0);
 
     if ((pending & 0x01UL) != 0) {
-        PLECS65_TRANSFER transfer =
-            (PLECS65_TRANSFER)devExt->CurrentTransfer;
+        PLECS65_TRANSFER transfer;
+        KeAcquireSpinLockAtDpcLevel(&devExt->DmaCompletionLock);
+        transfer = (PLECS65_TRANSFER)devExt->CurrentTransfer;
 
         if (transfer != NULL) {
             KeSetEvent(
@@ -719,6 +890,7 @@ LecInterruptDpc(
                 IO_NO_INCREMENT,
                 FALSE);
         }
+        KeReleaseSpinLockFromDpcLevel(&devExt->DmaCompletionLock);
     }
 
     if ((pending & (0x02UL | 0x04UL | 0x10UL | 0x20UL)) != 0) {
@@ -889,4 +1061,18 @@ LecQuiesceDeferredWork(_Inout_ PLECS65_DEVICE_EXTENSION DevExt)
     DevExt->LegacyMamShadowInitialized = FALSE;
     DevExt->LegacyMamSeqShadowInitialized = FALSE;
     DevExt->LegacySpiInitialized = FALSE;
+}
+
+VOID
+LecSetCurrentTransfer(
+    _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
+    _In_opt_ PLECS65_TRANSFER Transfer)
+{
+    KIRQL irql;
+    /* Caller serializes transfer selection/removal with TransferMutex.
+     * DPC takes only this spin lock, never TransferMutex.
+     */
+    KeAcquireSpinLock(&DevExt->DmaCompletionLock, &irql);
+    DevExt->CurrentTransfer = Transfer;
+    KeReleaseSpinLock(&DevExt->DmaCompletionLock, irql);
 }
