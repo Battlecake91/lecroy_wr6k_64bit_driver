@@ -53,4 +53,5 @@ Owner approved narrow mapping/flush correction. Implementation staged in
 existing owner, no acquisition/control changes; host CI 46425705540 PASS
 at dcba1320 (167/167 mapping-owner checks); bounded Debug WDK build PASS
 at 54d6433e. New package signing PASS (0.2026.1130.2); final hashes recorded.
-Physical acceptance approved once, pending installation and result.
+Physical acceptance blocked: identity verification still shows Batch 37.
+Installation attempt outcome unknown; inspect Driver Store and SetupAPI.

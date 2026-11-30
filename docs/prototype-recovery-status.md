@@ -728,3 +728,17 @@ all PCI writes drained. The test is not a production safety qualification.
 Approval is limited to this session and does not authorize further tests
 or package changes. No installation or hardware result has been observed
 at the time of this entry.
+
+## First installation identity check failed (owner output, 2026-11-30)
+
+Post-installation verification reports PCI device OK/CM_PROB_NONE,
+oem113.inf version 0.2026.1129.4, service Running/OK, System32 SYS hash
+E674683582D202D2362AC28F5B79400A95FEE449EA98FCD4EC07958B6A0ADB76.
+The selected package and on-disk binary remain Batch 37. Recovery version
+0.2026.1130.2 has not been verified installed. The preceding PnPUtil
+installation output is not supplied; whether installation was attempted,
+blocked by preflight, staged only, or rejected by ranking is unknown.
+Inspect Driver Store, device driver candidates and SetupAPI installation
+records before any further installation action. Do not retry blindly,
+remove existing packages, open XStream or change source. No physical
+qualification result for the recovery binary.
