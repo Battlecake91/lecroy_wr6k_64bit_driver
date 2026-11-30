@@ -1120,3 +1120,29 @@ single matching present device and closed XStream prechecks, followed by
 manual reboot only on API success and postboot identity verification.
 No change to signing, security policy, tool permissions or driver source.
 Functional gate remains closed.
+
+## Owner discovery: historical RAM configuration differs from current host
+
+Owner reports that the confirmed working historical x64 driver configurations
+used only 2 GiB installed RAM; RAM was subsequently increased to 8 GiB.
+This fills a previously missing environmental variable and materially
+strengthens the physical-address-width hypothesis. Current 8 GiB inventory
+was independently reported in the earlier PowerShell output. Historical
+source LecBuildDescriptorTable explicitly rejects physical descriptor table
+pages and transfer buffer address ranges above 4 GiB. A 2 GiB host normally
+avoids such allocations, unlike the current 8 GiB host. The owner report does
+not yet establish an exact failure threshold at 2 GiB, a signed-address bug,
+the actual failing allocation/NTSTATUS, or the causal mechanism for every
+later package. Record physical addresses, DMA logical addresses, and virtual
+addresses as distinct concepts. Do not equate 32-bit Windows with a guarantee
+of every DMA address being below 4 GiB.
+
+Priority is now to restore the known-good historical RAM configuration and
+exact historical package, subject to owner approval and ordinary safe hardware
+handling, and obtain an owner practical PASS before any source development.
+Do not change BCD, signing, or firmware on speculation. No additional driver
+installation or source/build changes performed by this documentation update.
+A later RAM-capacity comparison requires explicit owner approval; eventual
+32-bit DMA-compatible mapping is a development topic only after functional
+baseline recovery. Current oem100 rollback completion and current x64 functional
+result have not yet been reported. Owner-only gate remains closed.

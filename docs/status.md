@@ -44,3 +44,10 @@ recorded selection oem17 Oct18. Dump129 actually Oct30 under oem107,
 not Oct1. Sep30 dumps124-128 not decoded. No retained Oct1-29 dumps is
 not a functional PASS. oem100 is a distinct, not-yet-restored historical
 candidate. No further installation without owner decision.
+
+Owner identified a material historical environment change: confirmed working
+x64 configurations used 2 GiB installed RAM, subsequently upgraded to 8 GiB.
+Historical PFN descriptor construction rejects addresses above 4 GiB; this
+is a strong candidate explanation, not a proven exact 2 GiB threshold or
+confirmed failing status. Restore known-good hardware/package conditions
+before any development; await owner functional result. Freeze unchanged.
