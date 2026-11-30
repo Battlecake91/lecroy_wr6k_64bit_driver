@@ -1,0 +1,19 @@
+name: Prototype recovery host tests
+on:
+  push:
+    branches: ['recovery/september-prototype']
+    paths: ['driver/**', 'tests/dry/**', '.github/workflows/prototype-recovery-offline.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host-tests:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run existing hardware-independent C tests
+        shell: powershell
+        run: .\tests\dry\run-prototype-recovery-offline.ps1 -HostOnly
