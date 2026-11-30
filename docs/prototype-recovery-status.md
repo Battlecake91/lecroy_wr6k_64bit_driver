@@ -140,3 +140,12 @@ see recovery ledger section 6. This remains a qualification blocker.
 Static source integration only. No live test, launch, sign or install.
 Power/query transition coupling, in-flight MMIO surprise exclusion,
 failure paths and offline builds/tests require further review.
+
+## Offline validation entry point
+
+Imported existing host-test wrappers and provided one hardware-independent
+runner: tests/dry/run-prototype-recovery-offline.ps1. HostOnly runs the C
+mock/unit tests; the default also builds Debug and Release using the
+existing exact WDK 10.0.28000.0. Neither path signs, installs, opens the
+PCI device or changes boot settings. Only the default closed launch gate
+is built. Test results remain pending.
