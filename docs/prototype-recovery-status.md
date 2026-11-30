@@ -494,3 +494,23 @@ installation, device restart or hardware access. Preserve the unsigned
 source and rollback export. Signed package output and hashes are pending.
 This approval is not installation or live DMA authorization. The open
 DMA completion/data visibility qualification is unchanged.
+
+## Signed recovery package result (owner output, 2026-11-30)
+
+Package-only signing completed successfully for source
+66ef99a3c2c88d35801d641bec88b2e8418dfa0e and approved DriverVer
+11/30/2026,0.2026.1130.1. InfVerif passed before and after catalog
+creation. Inf2Cat reported no errors or warnings. SYS and CAT signing,
+SignTool /pa verification, SYS catalog membership and Authenticode
+signer matching all passed. SYS hash remained unchanged after catalog
+creation. No timestamp; local Phase2C test trust, not production signing.
+Final whole-file SHA-256 (Get-FileHash, not Authenticode image digest):
+- CAT: 89C0D4C05BC1422DB73C7B8D8B3605B6F65098A07D3D076D8D75C49DF4809153
+- INF: 507904A99F6F826D1FAC278D5DB83682A1A746F942E863F144A360B79B3B4645
+- SYS: 0D5F1BE0E20708F4EA3A2F1E559A0C1D5B90738DAB325C62F672D4F2A83EE5F2
+
+SIGNED PACKAGE: PASS (NOT INSTALLED). No source changes, rebuild,
+installation or hardware access. Preserve the signed package and prior
+rollback package. The normal completion and DMA data visibility review
+is still unresolved; successful packaging cannot close that blocker.
+No physical launch is authorized by signing approval.

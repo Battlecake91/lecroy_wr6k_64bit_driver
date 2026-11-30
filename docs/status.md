@@ -25,8 +25,8 @@ is approved.
   preflight passed; rollback export and SYS identity verified. Unsigned
   candidate INF/SYS staged and hashed. Existing rollback signatures valid;
   matching signer and all required WDK tools identified. Package-only
-  signing approved; signed output and DMA qualification pending.
-  No installation.
+  signing completed: version 0.2026.1130.1, INF/CAT/SYS validated,
+  exact signed hashes recorded. DMA qualification pending; no installation.
 - Physical regression: pending, separately owner-approved only.
 - Current limitations and exact source-change/test history:
   [prototype-recovery-status.md](prototype-recovery-status.md).
