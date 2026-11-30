@@ -54,4 +54,6 @@ existing owner, no acquisition/control changes; host CI 46425705540 PASS
 at dcba1320 (167/167 mapping-owner checks); bounded Debug WDK build PASS
 at 54d6433e. New package signing PASS (0.2026.1130.2); final hashes recorded.
 Physical acceptance blocked: identity verification still shows Batch 37.
-Installation attempt outcome unknown; inspect Driver Store and SetupAPI.
+Recovery packages absent from Driver Store; no import in supplied SetupAPI
+excerpt. Actual preflight/installation failure unknown. Isolate package
+staging before any further live install.

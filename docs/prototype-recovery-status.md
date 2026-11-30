@@ -742,3 +742,19 @@ Inspect Driver Store, device driver candidates and SetupAPI installation
 records before any further installation action. Do not retry blindly,
 remove existing packages, open XStream or change source. No physical
 qualification result for the recovery binary.
+
+## Driver Store diagnosis (owner output, 2026-11-30)
+
+DISM inventory and PnPUtil matching driver list contain neither recovery
+version 0.2026.1130.1 nor 0.2026.1130.2. Batch 37 oem113.inf remains best
+ranked/installed (00FF0000); older matching packages share that rank.
+The supplied filtered SetupAPI excerpt shows the successful November 29
+Batch 37 installation and November 30 backup exports, not a recovery
+package import. The exact original installation invocation/result is
+still missing. The evidence establishes absence from the store, not a
+ranking rejection or a specific preflight failure. Isolate package
+registration with a normal PnPUtil /add-driver without /install, preserve
+raw output, and capture BCD/Verifier readbacks without changing settings.
+Do not delete packages, force selection, start XStream or repeat a live
+installation until the staging result and preflight are understood.
+No code or binary changes.
