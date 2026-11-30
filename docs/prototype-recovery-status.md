@@ -1096,3 +1096,15 @@ as the successful oem108 rollback, subject to normal permissions and exact
 hardware ID/package validation. Reboot after API success even if immediate
 CIM metadata still shows previous package; verify exact identity postboot.
 No automated XStream test. Owner-only functional gate remains closed.
+
+## oem100 rollback: insufficient Windows privileges
+
+Codex reports all three target package hashes match, exactly one matching
+PCI device OK/CM_PROB_NONE, XStream closed. Standard Windows forced driver
+selection API returned FALSE, Win32 error 5 (access denied), rebootRequired
+FALSE. Active package remains oem108.inf 0.2026.1030.2. No reboot, package
+deletion, source/build/security/system configuration changes or XStream
+launch. Owner may authorize the ordinary Windows administrator operation
+through normal UAC and applicable tool permissions. Do not circumvent
+sandbox or approval restrictions. Restoration incomplete; functional gate
+remains closed.
