@@ -890,3 +890,21 @@ its empty output therefore does not rule out relevant errors. Next read
 existing log format, recent error records and boot timing; do not launch
 XStream, modify settings, or publish private dumps or raw logs. No new
 root cause established. Owner-only acceptance freeze remains in force.
+
+## Owner recollection of oem108.inf checked (2026-11-30)
+
+Owner recalls that oem108.inf may have been the functional baseline.
+Historical records on 5fe3c025 (docs/kernel-runtime-qualification.md and
+docs/handoffs/batch-29-xstream-rpc-capture.md) identify it as 0.2026.1030.2,
+installed November 4, source/workflow manifest 414f18e6c4f8072b05e7d60d8ef2a5c1218ada42,
+SYS SHA-256 2F0F53A707C6B658FF28FAFC4A8904E7EEB5F7B2E9D2BC414A2382A859C68653.
+November 5 passive R0 9/9 and R1 2/2 did not run XStream. November 6
+XStream COM Acquisition lookup failed with 0x800706BA; retained kernel
+trace shows one completed MAM transfer of 3072 bytes and 33 subsequent
+requests denied before GO by the FDO-local limit of one. Old status
+propagation incorrectly reported success for those denials. This package
+is not an established sustained acquisition baseline. A separately
+owner-observed successful manual session has not been located; do not
+claim the recollection is disproved for every possible session, but do
+not silently promote this package or reinstall it. Remain on restored
+September package with owner-only functional gate. No source changes.
