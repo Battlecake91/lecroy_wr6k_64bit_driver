@@ -12,9 +12,22 @@ It is not a project history, changelog, investigation log, or handoff archive.
 - The repository is public. Do not commit proprietary LeCroy binaries, private traces, license data, raw Dallas EEPROM images, secrets, or other non-public artifacts.
 - New durable technical findings must be recorded in the appropriate canonical repository documentation.
 
-## 2. Project goal
+## 2. Project goal and mandatory development contract
 
-Develop a safe, maintainable Windows x64 replacement driver for the LeCroy WR6k acquisition hardware.
+Develop the functionally verified September x64 prototype into a safe,
+maintainable driver while preserving its working oscilloscope behavior.
+
+**Mandatory:** read and obey [the prototype-first development contract](docs/prototype-development-contract.md)
+and use [the recovery ledger](docs/prototype-recovery-ledger.md) for current work.
+These rules override previous development plans and handoffs. Only the owner
+may approve a change of direction, architecture, scope or these rules.
+No bulk merge of the November experimental branch into the prototype.
+Preserve safe DMA mapping and lifetime requirements; no unsafe fallback.
+Every source change needs a concrete defect/requirement and focused
+acceptance criteria. New regressions stop further live testing and take
+priority. Two unsuccessful correction attempts require root-cause analysis,
+not another speculative patch. Copy these rules onto any new source branch
+before coding. Dry/ABI/DMA success never substitutes for functional acceptance.
 
 Long-term release target:
 - normal installation without Windows test-signing mode;
@@ -68,7 +81,10 @@ These constraints remain until explicitly superseded by better evidence and an o
 This section contains only work that is currently relevant across workstreams.
 
 Current project-wide decision:
-- Prioritize safe PnP/remove/power and outstanding-I/O lifetime handling, including DMA, IRQ, DPC and timer quiescence, before expanding native hardware-write features. See `docs/legacy-x86-x64-gap-audit.md` for evidence and implementation order.
+- Recover the September functional baseline and identify the smallest
+  necessary safety/correctness changes using the recovery ledger. Do not
+  start implementation or further hardware tests before the evidence-based
+  integration plan is reviewed by the owner. Defer unrelated work.
 
 Deliberately deferred:
 - Dallas WRITE support until disposable/recoverable hardware is available.
@@ -159,7 +175,7 @@ Minimize context use without sacrificing correctness.
 At the start of a normal chat:
 1. Read `AGENTS.md`.
 2. Read only the topic-specific handoff explicitly named by the owner, if one is supplied.
-3. Read no other documentation automatically.
+3. Read the mandatory prototype-first development contract and recovery ledger. Read no other documentation automatically.
 
 For repository inspection:
 1. Prefer filename, symbol, or exact-text search.
