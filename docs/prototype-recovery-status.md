@@ -855,3 +855,19 @@ SYS hash to the exported package after restart. No source changes. The
 historical DMA limitations remain; functional acceptance is exclusively
 by the owner. Reference:
 https://learn.microsoft.com/en-us/windows/win32/api/newdev/nf-newdev-updatedriverforplugandplaydevicesw
+
+## Restored historical package also fails startup (owner output, 2026-11-30)
+
+Owner confirms selected oem99.inf, 0.2026.930.23. Exported September
+package and System32 SYS whole-file SHA-256 both equal
+24FD50347927FAD214007B6D52D4C32104CAB517E4BBA8937DEC3CC099F916A5.
+This establishes exact restoration of the surviving Driver Store package,
+not independently archived September source-to-binary provenance.
+XStream screenshot at 21:02:29 reports CAAcqDescBuilder::Init,
+FAILED to Initialize Memory! NumSeg: 40, Timebase Descriptor,
+LecMiniDump152.dmp. Earlier recovery candidate had the same failure
+site with NumSeg 300 (dump 151). Owner functional FAIL; freeze remains.
+Preserve both dumps locally. Investigate changed host/application state
+and actual failing memory initialization path using passive evidence.
+The differing segment count does not prove a specific cause. No code,
+configuration or security changes, repeated startup or new package build.
