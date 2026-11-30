@@ -1082,3 +1082,17 @@ oem100 is the latest September package and remains a distinct candidate
 not yet restored in this recovery. Preserve both packages; propose any
 further restoration only for explicit owner decision, no code changes,
 new build, or automatic testing. Owner-only gate remains closed.
+
+## Owner-directed oem100 rollback: initial PnPUtil attempt
+
+Owner authorized restoring the unchanged oem100.inf package. Codex reports
+all three historical package hashes match, PnPUtil reports already present
+as oem100.inf and exits 1. Post-attempt binding remains oem108.inf
+0.2026.1030.2 with matching historical SYS hash; device OK, service running.
+No reboot, deletion, build, source or security configuration change.
+Restoration remains incomplete. Use the same documented standard Windows
+UpdateDriverForPlugAndPlayDevicesW INSTALLFLAG_FORCE selection mechanism
+as the successful oem108 rollback, subject to normal permissions and exact
+hardware ID/package validation. Reboot after API success even if immediate
+CIM metadata still shows previous package; verify exact identity postboot.
+No automated XStream test. Owner-only functional gate remains closed.
