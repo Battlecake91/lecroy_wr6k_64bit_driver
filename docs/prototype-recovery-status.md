@@ -844,3 +844,14 @@ recovery branch frozen, preserve packages. Source restoration branch
 restore/september-20260930 uses exact historical source tree with docs-only
 freeze rules. Owner PASS pending. Known historical PFN-based mapping is
 not a production safety guarantee.
+
+Owner requested command-only restoration instead of Device Manager steps.
+Use Microsoft's documented UpdateDriverForPlugAndPlayDevicesW with
+INSTALLFLAG_FORCE (1) for the exact existing PCI hardware ID and exported
+oem99.inf version 0.2026.930.23. This deliberately selects the older
+package without deleting others or altering signature policy. Check
+identity before restart, then compare installed version and whole-file
+SYS hash to the exported package after restart. No source changes. The
+historical DMA limitations remain; functional acceptance is exclusively
+by the owner. Reference:
+https://learn.microsoft.com/en-us/windows/win32/api/newdev/nf-newdev-updatedriverforplugandplaydevicesw
