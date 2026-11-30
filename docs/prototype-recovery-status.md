@@ -599,3 +599,32 @@ No further Batch 37 experiments. The signed September-based candidate
 remains uninstalled in the last confirmed state. Prioritize a bounded
 functional recovery path; retain the open DMA visibility/retirement
 qualification and do not claim a live test has passed.
+
+## Bounded DMA correction decision (2026-11-30)
+
+Source recheck: DmaSyncStage.c LecSgSyncFreeStage (lines 126–134) uses
+FreeAdapterObject; allocation (401–408) uses synchronous GetEx with no
+callback. DmaAdapterStage.c requests v3 bus-master SG, 32-bit addresses.
+DmaPnpStage.c normal completion (569–582) retires and releases the owner.
+Microsoft's FlushAdapterBuffersEx documentation explicitly requires data
+visibility after SG DMA and the previously allocated map-register handle.
+FreeAdapterObject documents resource release, not explicit cache flush.
+The existing experimental DmaV3Transfer.c/.h at 5fe3c025 contain an explicit
+map-register owner but are no-launch-only and cannot simply be enabled.
+
+Recommended narrow correction, awaiting owner scope approval: reuse the
+explicit documented v3 allocation/map/flush API within the existing
+DmaSyncStage ownership boundary; preserve PnP publication, descriptor
+encoder, transaction/generation checks, IRQ semantics, abnormal quarantine,
+existing finite admission ceiling and all legacy acquisition/MMIO sequences.
+Keep the genuine map-register handle and transfer extent until matching
+normal completion, require successful flush before releasing mapping and
+reporting success; preserve/quarantine on uncertain completion or flush
+failure. Do not treat flush as proof of hardware idle. No separate parallel
+live backend, no MTT extent changes, no feature work. Review exact error
+paths and ownership before compiling. One focused regression for mapping
+and flush failure, one candidate build/signing cycle, then separately
+approved known-signal physical acceptance; no unrelated dry-test work.
+Signed 66ef99a remains immutable. No new code or hardware action performed
+under generic continuation. No demonstrated cache defect or proof of
+all PCI retirement conditions; no further duplicate DDI research planned.

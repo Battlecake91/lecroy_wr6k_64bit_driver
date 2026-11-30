@@ -43,3 +43,7 @@ Cause inside XStream/driver interaction unverified; freeze optional work.
 Owner reports recurrence of unwanted relay switching after Windows restart.
 Avoid further acquisition on the rejected Batch 37 baseline; recovery
 candidate remains untested. No new code or package changes.
+
+Recommended next source change: narrow explicit DMA mapping/flush ownership
+correction only, pending scope approval; no FPGA/control changes. Existing
+signed candidate retained, no further package checks.
