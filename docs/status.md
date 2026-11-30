@@ -38,3 +38,9 @@ log contains October 1 timestamp before first retained NumSeg40 failure
 (dump129); exact failure date/active package require correlation. Multiple
 transfer mismatch reports precede descriptor errors. Current 8 GiB installed
 RAM, no explicit current BCD memory cap; cause unknown. Freeze unchanged.
+
+SetupAPI/dump chronology correction: oem100 selected Sep30 00:54, next
+recorded selection oem17 Oct18. Dump129 actually Oct30 under oem107,
+not Oct1. Sep30 dumps124-128 not decoded. No retained Oct1-29 dumps is
+not a functional PASS. oem100 is a distinct, not-yet-restored historical
+candidate. No further installation without owner decision.

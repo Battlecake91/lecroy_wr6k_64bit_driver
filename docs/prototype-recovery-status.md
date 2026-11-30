@@ -1054,3 +1054,31 @@ of above-4-GiB registration rejection. Next correlate retained dump file
 metadata with historical SetupAPI install sections; no installation, boot
 configuration change, live test or source changes. Owner functional gate
 remains closed.
+
+## SetupAPI and dump inventory chronology correction (2026-11-30)
+
+Owner-supplied filtered SetupAPI history and dump file metadata establish
+successful installation selections (local time): oem99.inf 2026-09-30
+00:23:34.706, oem100.inf 2026-09-30 00:54:41.181, oem17.inf version
+0.2026.1017.1 on 2026-10-18 16:38:08.657, oem101 on October 19,
+oem102 October 23, oem103 October 24, oem104 October 26, oem105/106
+October 29, oem107 October 30 09:13:44.687, oem108 November 4 23:24:57.651.
+No intervening acquisition driver installation selection appears between
+September 30 and October 18 in the supplied filtered records. This does
+not independently prove continuously loaded binary or instrument use.
+Dumps124-128 were created September 30 23:55:16-31, after oem100 selection;
+actual error content not inspected. Dump129 was created October 30
+10:07:52 (last write 10:07:53), NOT October 1. The preceding October 1
+MAUI timestamp was a separate record; the earlier temporal inference is
+superseded. No retained dump dated October 1-29 in supplied inventory.
+Dump129 correlates with the first documented oem107 XStream trial; dumps
+131-142 November 6 22:40:47-22:41:03 correlate with oem108 trial and known
+single-admission/status propagation issue. No-dump intervals are not
+functional PASS. Phase 1 baseline records oem100 installed/running in
+October and matches archived package B hash; historical successful START
+record missing. Positive September owner report refers to oem99, not
+cryptographically tied to the exact binary at manual-test instant.
+oem100 is the latest September package and remains a distinct candidate
+not yet restored in this recovery. Preserve both packages; propose any
+further restoration only for explicit owner decision, no code changes,
+new build, or automatic testing. Owner-only gate remains closed.
