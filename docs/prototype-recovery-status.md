@@ -587,3 +587,15 @@ The recovery candidate has not been installed or physically tested.
 A stale/exhausted or closed DMA admission state on the old driver is a
 possible explanation, not established by this snapshot. No new code,
 package installation or device command follows from this observation.
+
+## Reboot observation (owner report, 2026-11-30)
+
+After a Windows restart the owner reports that the old driver again
+exhibits the original unwanted relay switching. The preceding snapshot
+identified Batch 37; the reboot observation is not a new binary hash
+measurement. Device recognition appears restored but is not independently
+verified. Do not continue acquisition on this rejected functional baseline.
+No further Batch 37 experiments. The signed September-based candidate
+remains uninstalled in the last confirmed state. Prioritize a bounded
+functional recovery path; retain the open DMA visibility/retirement
+qualification and do not claim a live test has passed.

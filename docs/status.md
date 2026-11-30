@@ -39,3 +39,7 @@ is approved.
 scope. Snapshot confirms old Batch 37 (oem113.inf), PnP OK, service
 Running, expected on-disk SYS hash. Recovery candidate remains uninstalled.
 Cause inside XStream/driver interaction unverified; freeze optional work.
+
+Owner reports recurrence of unwanted relay switching after Windows restart.
+Avoid further acquisition on the rejected Batch 37 baseline; recovery
+candidate remains untested. No new code or package changes.
