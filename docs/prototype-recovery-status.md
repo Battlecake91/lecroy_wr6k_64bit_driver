@@ -908,3 +908,16 @@ owner-observed successful manual session has not been located; do not
 claim the recollection is disproved for every possible session, but do
 not silently promote this package or reinstall it. Remain on restored
 September package with owner-only functional gate. No source changes.
+
+## Owner-directed alternative historical package restoration
+
+Owner explicitly requests restoration of existing oem108.inf, version
+0.2026.1030.2, despite the documented single-MAM-admission limitation.
+Use the unchanged historical package, verify its exported INF/CAT/SYS
+against the archived manifest hashes, and select it through the documented
+Windows driver installation API for the exact PCI hardware ID. Preserve
+all existing packages, signature policy and September source tree.
+No code change, build, re-signing or admission-limit change. Reboot after
+successful selection and verify installed identity. This is a rollback
+selection, not a functional PASS or authorization for extended acquisition.
+The owner-only functional baseline gate remains closed.

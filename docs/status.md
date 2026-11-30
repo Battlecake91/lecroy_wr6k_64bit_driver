@@ -10,3 +10,9 @@ state and failure path using passive evidence; no blind retries. Original
 source reference 27fcb8c50ed7fb6a8dedc82800ffe382da17f689 remains unchanged.
 Historical source-to-binary cryptographic provenance and DMA safety are
 not established. See prototype-recovery-status.md.
+
+
+Owner requested alternative rollback to unchanged oem108.inf
+(0.2026.1030.2). Exact archived package hashes known; restoration pending.
+Historical one-admission limitation remains. No source changes and no
+functional acceptance claimed.
