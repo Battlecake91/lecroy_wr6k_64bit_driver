@@ -58,4 +58,6 @@ Recovery package now staged as oem114.inf (0.2026.1130.2), import exit 0.
 BCD testsigning Yes and Verifier inactive confirmed. Recovery binding verified: oem114.inf selected/installed, SetupAPI
 successful device restart at 16:54:24; later 259 was already up to date.
 Post-restart identity PASS: oem114.inf 0.2026.1130.2, PCI OK, service
-Running, exact signed SYS hash. Bounded XStream acceptance pending.
+Running, exact signed SYS hash. Bounded XStream acceptance FAILED: CAAcqDescBuilder::Init, Timebase
+Descriptor, FAILED to Initialize Memory! NumSeg: 300. Stop live tests;
+root cause analysis against September reference required.

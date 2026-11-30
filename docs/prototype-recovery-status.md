@@ -812,3 +812,18 @@ Proceed with the previously authorized short ordinary XStream acceptance
 only. Device recognition, known-signal correctness, channel controls and
 relay behavior are still unverified; stop on regression. No further
 installation, source changes or optional qualification before this test.
+
+## First real recovery acceptance FAILED (owner screenshot, 2026-11-30)
+
+Confirmed installed candidate oem114.inf 0.2026.1130.2 (build 54d6433e).
+XStream fatal error at 17:19:21, source CAAcqDescBuilder::Init, summary
+"FAILED to Initialize Memory! NumSeg: 300", description "Timebase Descriptor".
+Local minidump LecMiniDump151.dmp reported by XStream. No successful waveform
+or channel/relay qualification. This is a startup regression; stop live
+acceptance, do not restart instrument for repeated trials or modify source
+on speculation. Root cause not established: memory registration, mapping,
+ABI and earlier initialization failures must be distinguished. Compare
+September functional source and current candidate at the actual failing
+call path, using existing private logs/dump if needed. No public raw dump,
+no further feature work. First priority is recovery of previously working
+startup, not additional dry-test milestones.
