@@ -16,3 +16,7 @@ Owner requested alternative rollback to unchanged oem108.inf
 (0.2026.1030.2). Exact archived package hashes known; restoration pending.
 Historical one-admission limitation remains. No source changes and no
 functional acceptance claimed.
+
+October export and historical package hashes PASS; Windows update API
+returned success but immediate CIM identity remained oem99.inf. Script
+stopped before restart; postboot verification pending. No functional PASS.

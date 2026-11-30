@@ -921,3 +921,14 @@ No code change, build, re-signing or admission-limit change. Reboot after
 successful selection and verify installed identity. This is a rollback
 selection, not a functional PASS or authorization for extended acquisition.
 The owner-only functional baseline gate remains closed.
+
+October rollback attempt: owner reports export PASS and all three archived
+INF/CAT/SYS SHA-256 checks PASS. UpdateDriverForPlugAndPlayDevicesW returned
+success (the script reached the subsequent CIM check), but CIM still
+reported oem99.inf 0.2026.930.23. The script threw before recording the
+API rebootRequired output or invoking Restart-Computer. Thus immediate
+binding is not confirmed, and a pending reboot is possible, not proven.
+Complete the already intended Windows restart once with XStream closed;
+verify selected INF/version, System32 SYS hash, device and service state.
+Do not repeat the API call or delete packages before postboot evidence.
+No code changes; owner-only functional gate remains closed.
