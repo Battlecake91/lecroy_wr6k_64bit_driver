@@ -22,3 +22,9 @@ freeze remains in force. No further installation or source changes.
 Owner reports original 32-bit Windows still works. Detailed XStream
 measurement/control results not yet specified. Investigate host/application
 state and existing failure evidence; x64 functional gate remains closed.
+
+
+Local Codex report found a second same-version September SYS with a
+different whole-file SHA-256; executable equivalence and provenance
+unknown. Compare archived and exported binaries offline. No further
+installation or source changes. XStream logs/dumps were not inspected.

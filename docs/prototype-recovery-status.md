@@ -968,3 +968,23 @@ The three failed x64 packages have the same reported failure site but a
 common root cause remains unproven. No driver implementation changes,
 configuration resets or further installation. Owner-only functional gate
 remains closed for x64.
+
+## Local Codex historical evidence report (owner supplied)
+
+Codex independently identifies oem99.inf 0.2026.930.23 as the strongest
+recorded owner-positive x64 baseline, with no later documented practical
+PASS. Its local repository search found a September Debug package with
+the same DriverVer but SYS SHA-256
+4EB0BA4165F38D7FB9C539A2A0ACA060647D47BBBF3293DA99A7CFB5F583B687,
+INF C271BBA926667BEB378FDE39AA226CEAA4680AF5A21519A5F26E3A814E7C0E16,
+CAT DD2941EA62DB3CAD0F0FB447DE5C8B390A142C46895EB9A7FA0035462BB8CF18.
+The exported oem99 SYS hash is instead
+24FD50347927FAD214007B6D52D4C32104CAB517E4BBA8937DEC3CC099F916A5.
+This establishes differing whole-file identity, not different executable
+code: compare PE section hashes, signatures and historical provenance
+read-only before selecting any candidate. oem100 remains unqualified.
+Codex did not inspect the actual XStream logs/dumps due to workspace
+scope, nor establish host configuration changes. Do not circumvent that
+scope; owner can inspect files directly or explicitly grant permitted
+read access. No installs, source modifications or new builds. Owner-only
+functional freeze remains in force.
