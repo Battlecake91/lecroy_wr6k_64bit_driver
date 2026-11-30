@@ -677,3 +677,11 @@ approval for this new package. No repeated inventory or rebuild required.
 No device access. Normal matching completion remains the historical
 compatibility boundary, not independent proof of physical PCI drain.
 Physical function and safe installation remain unqualified.
+
+Owner explicitly approved package-only signing of the corrected candidate
+built at 54d6433e, version 0.2026.1130.2, using the existing Phase2C local
+test certificate (thumbprint 4296FA2E355613DF0D5CE6F24D0898E00B706472).
+Reuse the verified unchanged INF template and existing WDK tools. Sign
+in a new directory, verify catalog membership and signer, record final
+whole-file hashes. Preserve the old signed candidate and rollback. This
+approval does not authorize installation or hardware execution.
