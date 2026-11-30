@@ -7,6 +7,8 @@ The detailed source and runtime evidence remains in the linked canonical docs.
 
 ## Current functional reference (supersedes earlier candidate selection)
 
+Next proposed work: [scoped RAM/DMA compatibility analysis](oem100-ram-dma-compatibility.md). No blanket implementation approval.
+
 The owner reports that after physically restoring 2 GiB RAM, oem100.inf
 works as before. This is the owner functional acceptance of the recovered
 historical reference, not a feature-by-feature test matrix or DMA safety

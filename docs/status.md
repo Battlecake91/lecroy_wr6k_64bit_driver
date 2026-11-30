@@ -30,3 +30,5 @@ initialization in the later environment. These are historical failure
 observations; see [recovery history](prototype-recovery-status.md).
 Original x86 system also reported working. Do not infer a comprehensive
 hardware acceptance matrix. Preserve experimental branches only as evidence.
+
+Next proposed work: [scoped RAM/DMA compatibility analysis](oem100-ram-dma-compatibility.md). Analysis only; owner approval required before implementation.
