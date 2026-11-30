@@ -954,3 +954,17 @@ original 32-bit system to compare ordinary instrument operation. Recommend
 full shutdown/power-off before switching systems, no firmware or EEPROM
 changes, no further x64 package changes. Compare against known x86 behavior
 and settings. Owner-only functional acceptance freeze remains in force.
+
+## Original x86 comparison: owner report
+
+Owner reports that 32-bit Windows still works after switching to the
+original system. The precise scope of XStream startup, waveform accuracy,
+controls and relay behavior has not yet been individually reported. Do not
+infer a complete hardware acceptance matrix from this short report.
+If ordinary x86 acquisition is confirmed working, a permanent shared
+acquisition hardware failure becomes less likely; compare the x86 and
+x64 host/application configuration and existing x64 startup failure evidence.
+The three failed x64 packages have the same reported failure site but a
+common root cause remains unproven. No driver implementation changes,
+configuration resets or further installation. Owner-only functional gate
+remains closed for x64.

@@ -17,3 +17,8 @@ exact historical SYS SHA-256, PCI OK / CM_PROB_NONE. Functional startup FAILED a
 NumSeg 40 (dump 154); same dialog as September rollback. Owner plans
 original x86 system comparison; hardware damage not established. September source
 freeze remains in force. No further installation or source changes.
+
+
+Owner reports original 32-bit Windows still works. Detailed XStream
+measurement/control results not yet specified. Investigate host/application
+state and existing failure evidence; x64 functional gate remains closed.
