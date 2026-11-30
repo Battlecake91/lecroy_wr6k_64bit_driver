@@ -772,3 +772,15 @@ still absent. Proceed with the already owner-authorized normal PnPUtil
 installation of this exact signed package, XStream closed, no forced
 selection or package removal. Verify binding and SYS identity after restart
 before any bounded GUI acceptance. No source or binary changes.
+
+## Device binding returned 259 (owner output, 2026-11-30)
+
+Normal PnPUtil /add-driver /install recognized the already staged oem114.inf,
+reported the device driver up to date, and returned 259. Microsoft documents
+ERROR_NO_MORE_ITEMS as no matching device or a better/newer selected driver:
+https://learn.microsoft.com/en-us/windows-hardware/drivers/devtest/pnputil-return-values
+The post-command device identity was not printed because the script stopped.
+Read the actual selected INF/version, both driver nodes and their ranks,
+and the latest SetupAPI install section; compare the two INF model and
+DriverVer directives. No further install retry or forced driver selection
+before the cause is established. No security setting or source changes.

@@ -55,5 +55,5 @@ at dcba1320 (167/167 mapping-owner checks); bounded Debug WDK build PASS
 at 54d6433e. New package signing PASS (0.2026.1130.2); final hashes recorded.
 Physical acceptance blocked: identity verification still shows Batch 37.
 Recovery package now staged as oem114.inf (0.2026.1130.2), import exit 0.
-BCD testsigning Yes and Verifier inactive confirmed. Device binding and
-post-restart identity verification pending.
+BCD testsigning Yes and Verifier inactive confirmed. Normal binding returned 259; no verified recovery binding. Inspect actual
+selected INF and comparative ranks/SetupAPI before any retry.
