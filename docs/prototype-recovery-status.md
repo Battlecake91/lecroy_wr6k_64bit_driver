@@ -385,3 +385,26 @@ install this candidate implicitly. Preserve the existing package for
 rollback. The GetEx data visibility/normal retirement contract remains
 open; a build or finite launch budget does not establish that contract.
 No install, active device request, launch or setting change in this record.
+
+## Read-only preflight (owner output, 2026-11-30)
+
+Candidate source 66ef99a3c2c88d35801d641bec88b2e8418dfa0e and unsigned
+SYS SHA-256 A7EA86D1654AC124FF40E49591B2918128F4B8B6FFC815129A86CFA42C749B48
+match the recorded build. Installed S65 package oem113.inf, version
+0.2026.1129.4, service LecS65AcqDrv Running/OK; on-disk SYS SHA-256
+E674683582D202D2362AC28F5B79400A95FEE449EA98FCD4EC07958B6A0ADB76 matches
+Batch 37. No XStream-named process returned. Existing testsigning Yes;
+Verifier querysettings flags 0x00000000, no configured drivers. No changes
+made. This passes the requested read-only checks, not DMA idle proof or
+full installation/physical qualification. Rollback package export and
+verification still pending; Batch 37 is an operational rollback package,
+not a functionally accepted baseline.
+
+GetScatterGatherListEx/FreeAdapterObject documentation was rechecked:
+the synchronous bus-master allocation/release pairing is explicitly
+supported. FlushAdapterBuffersEx documentation separately describes
+required data visibility and a previously allocated map-register handle.
+Version-3 interface documentation states KeFlushIoBuffers is a no-op on
+x86/x64; this does not resolve adapter buffering. Do not claim a proven
+flush defect or a proven safe retirement on this basis. The existing
+candidate remains frozen, no installation or physical launch yet.
