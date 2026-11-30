@@ -651,3 +651,13 @@ failed at host compilation only: C4018 signed/unsigned comparison in the
 new list-buffer extent guard (DmaSyncStage.c:64), treated as error by /WX.
 Corrected the offset type to ULONG; added an explicit once-only flush
 assertion to existing no-launch release case. No hardware run.
+
+Corrected source `dcba13202c268b01c572900015a241ab78a8fc12`: host CI
+[46425705540](https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/actions/runs/46425705540) PASS.
+SG SYNC V3 167/167, including flush-once and failed-flush retention/status;
+PnP publication 38/38 and PnP IRP lifetime 10/10. The full existing host
+suite completed. No WDK kernel build or physical evidence yet. Next:
+compile the bounded Debug candidate on the existing WDK host, preserve the
+prior signed 66ef99a package and prepare only the new candidate package.
+Do not repeat verified rollback/certificate inventory unless it changes.
+No device access or installation authorization in this result.
