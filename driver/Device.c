@@ -446,6 +446,10 @@ LecS65Pnp(
     switch (stack->MinorFunction) {
     case IRP_MN_START_DEVICE:
         status = LecForwardAndWait(devExt, Irp);
+        if (NT_SUCCESS(status) && (devExt->DmaUnknownActive ||
+            LecIsInterruptHardwareUnavailable(devExt))) {
+            status = STATUS_DEVICE_NOT_READY;
+        }
         if (NT_SUCCESS(status)) {
             status = LecHandleStartDevice(
                 devExt,
@@ -512,6 +516,7 @@ LecS65Pnp(
         return LecForwardLockedIrp(devExt, Irp, FALSE);
 
     case IRP_MN_SURPRISE_REMOVAL:
+        LecInvalidateInterruptHardware(devExt);
         LecSetIoctlAdmission(devExt, FALSE);
         LecDisableInterfaces(devExt);
         LecDrainIoctls(devExt);

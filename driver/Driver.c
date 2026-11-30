@@ -147,6 +147,8 @@ LecS65AddDevice(
     InitializeListHead(&devExt->TransferList);
     InitializeListHead(&devExt->FileContextList);
     KeInitializeSpinLock(&devExt->DmaCompletionLock);
+    KeInitializeSpinLock(&devExt->InterruptControlLock);
+    LecDmaCompletionInitialize(&devExt->DmaCompletion);
     devExt->NextTransferToken = 0;
     devExt->CurrentTransfer = NULL;
     KeInitializeDpc(&devExt->InterruptDpc, LecInterruptDpc, devExt);
@@ -245,10 +247,7 @@ LecLeaveIoctl(_Inout_ PLECS65_DEVICE_EXTENSION DevExt)
 VOID
 LecSetIoctlAdmission(_Inout_ PLECS65_DEVICE_EXTENSION DevExt, _In_ BOOLEAN Enable)
 {
-    KIRQL irql;
-    KeAcquireSpinLock(&DevExt->IoAdmissionLock, &irql);
-    DevExt->AcceptIoctls = Enable;
-    KeReleaseSpinLock(&DevExt->IoAdmissionLock, irql);
+    LecSetInterruptAdmission(DevExt, Enable);
 }
 
 VOID

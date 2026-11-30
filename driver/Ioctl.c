@@ -1129,34 +1129,6 @@ LecFillLegacyRegisterList(
 
 static
 NTSTATUS
-LecCommitLegacyInterruptMask(
-    _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
-    _In_ ULONG NewMask
-    )
-{
-    volatile ULONG* inten;
-    NTSTATUS status;
-
-    status = LecResolveRegister(DevExt, 0, 0x084, &inten);
-    if (!NT_SUCCESS(status)) {
-        return status;
-    }
-
-    InterlockedExchange(
-        (volatile LONG*)&DevExt->InterruptEnableShadow,
-        (LONG)NewMask);
-
-    WRITE_REGISTER_ULONG(inten, NewMask);
-
-    LecTrace(
-        "CFDC2110 legacy INTEN shadow <- 0x%08lX\n",
-        NewMask);
-
-    return STATUS_SUCCESS;
-}
-
-static
-NTSTATUS
 LecResetLegacyInterruptState(
     _In_ PLECS65_DEVICE_EXTENSION DevExt
     )
@@ -1791,16 +1763,20 @@ LecExecuteLegacyMttTransferLocked(
     volatile ULONG* iimtc;
     volatile ULONG* iimcl;
     volatile ULONG* mttrgo;
-    ULONG currentMask;
-    ULONG cleanupMask;
+    ULONGLONG dmaGeneration = 0;
+    BOOLEAN dmaLaunched = FALSE;
+    BOOLEAN transferArmed = FALSE;
     LARGE_INTEGER timeout;
     NTSTATUS status;
-    NTSTATUS disableStatus;
+    NTSTATUS disableStatus = STATUS_SUCCESS;
     BOOLEAN transferSelected = FALSE;
     BOOLEAN transferInterruptEnabled = FALSE;
 
     if (Transfer == NULL) {
         return STATUS_INVALID_PARAMETER;
+    }
+    if (DevExt->DmaUnknownActive || LecIsInterruptHardwareUnavailable(DevExt)) {
+        return STATUS_DEVICE_NOT_READY;
     }
 
     /*
@@ -1833,24 +1809,21 @@ LecExecuteLegacyMttTransferLocked(
         (volatile LONG*)&DevExt->InterruptPendingShadow,
         ~1L);
 
-    LecSetCurrentTransfer(DevExt, Transfer);
+    status = LecSelectDmaTransfer(DevExt, Transfer, &dmaGeneration);
+    if (!NT_SUCCESS(status)) goto Cleanup;
     transferSelected = TRUE;
-
-    currentMask = (ULONG)InterlockedCompareExchange(
-        (volatile LONG*)&DevExt->InterruptEnableShadow,
-        0,
-        0);
-
-    status = LecCommitLegacyInterruptMask(
-        DevExt,
-        currentMask | 0x01UL);
-    if (!NT_SUCCESS(status)) {
+    if (!LecArmSelectedDma(DevExt, dmaGeneration)) {
+        status = STATUS_INVALID_DEVICE_STATE;
         goto Cleanup;
     }
+    transferArmed = TRUE;
+    status = LecUpdateInterruptMask(DevExt, 0, 0x01UL, TRUE);
+    if (!NT_SUCCESS(status)) goto Cleanup;
     transferInterruptEnabled = TRUE;
 
-    WRITE_REGISTER_ULONG(iimcl, 1UL);
-    WRITE_REGISTER_ULONG(mttrgo, (ULONG)LaunchUnits);
+    status = LecLaunchSelectedDma(DevExt, dmaGeneration, iimcl,
+        mttrgo, (ULONG)LaunchUnits, &dmaLaunched);
+    if (!NT_SUCCESS(status)) goto Cleanup;
 
     timeout.QuadPart = -50000000LL;
     status = KeWaitForSingleObject(
@@ -1865,24 +1838,28 @@ LecExecuteLegacyMttTransferLocked(
     }
 
 Cleanup:
+    if (transferArmed && !dmaLaunched &&
+        !LecCancelSelectedDmaArm(DevExt, dmaGeneration)) {
+        (void)LecDmaCompletionFinishWait(&DevExt->DmaCompletion,
+            dmaGeneration, FALSE);
+        LecMarkDmaUnknownActive(DevExt, Transfer);
+        status = STATUS_IO_DEVICE_ERROR;
+    }
     if (transferInterruptEnabled) {
-        cleanupMask = (ULONG)InterlockedCompareExchange(
-            (volatile LONG*)&DevExt->InterruptEnableShadow,
-            0,
-            0);
-
-        disableStatus = LecCommitLegacyInterruptMask(
-            DevExt,
-            cleanupMask & ~0x01UL);
-
-        if (NT_SUCCESS(status) &&
-            !NT_SUCCESS(disableStatus)) {
+        disableStatus = LecUpdateInterruptMask(DevExt, 0x01UL, 0, TRUE);
+        if (NT_SUCCESS(status) && !NT_SUCCESS(disableStatus)) {
             status = disableStatus;
         }
     }
-
+    if (dmaLaunched && LecDmaCompletionFinishCleanup(
+            &DevExt->DmaCompletion, dmaGeneration,
+            (BOOLEAN)(status == STATUS_SUCCESS),
+            (BOOLEAN)NT_SUCCESS(disableStatus))) {
+        LecMarkDmaUnknownActive(DevExt, Transfer);
+        if (status == STATUS_SUCCESS) status = STATUS_IO_DEVICE_ERROR;
+    }
     if (transferSelected) {
-        LecSetCurrentTransfer(DevExt, NULL);
+        LecDeselectDmaTransfer(DevExt, Transfer, dmaGeneration);
     }
 
     LecTrace(
@@ -2436,6 +2413,10 @@ LecIoctlCfDc2110(
         const UCHAR* payload = record + 8;
         UCHAR* recordResult = SystemBuffer + outputOffset;
 
+        if (DevExt->DmaUnknownActive || LecIsInterruptHardwareUnavailable(DevExt)) {
+            status = STATUS_DEVICE_NOT_READY;
+            break;
+        }
         if (type == 1 || type == 2) {
             NTSTATUS hwStatus = LecApplyMamConfigRecord(
                 DevExt,
@@ -2856,7 +2837,7 @@ LecIoctlCfDc2110(
                     hwStatus = STATUS_INVALID_BUFFER_SIZE;
                 }
                 else {
-                    ULONG newMask;
+                    ULONG newMask = 0;
 
                     controlWord = LecReadU16(payload + 4);
 
@@ -2889,33 +2870,11 @@ LecIoctlCfDc2110(
                      * helpers do, then commit the resulting value to BAR0
                      * INTEN before forwarding the command to board firmware.
                      */
-                    newMask = DevExt->InterruptEnableShadow;
-
-                    if ((controlWord & 0x0080U) != 0) {
-                        newMask |= 0x04UL;
-                    }
-                    else {
-                        newMask &= ~0x04UL;
-                    }
-
-                    if ((controlWord & 0x0800U) != 0) {
-                        newMask |= 0x10UL;
-                    }
-                    else {
-                        newMask &= ~0x10UL;
-                    }
-
-                    if ((controlWord & 0x0100U) != 0) {
-                        newMask |= 0x20UL;
-                    }
-                    else {
-                        newMask &= ~0x20UL;
-                    }
-
-                    hwStatus =
-                        LecCommitLegacyInterruptMask(
-                            DevExt,
-                            newMask);
+                    if ((controlWord & 0x0080U) != 0) newMask |= 0x04UL;
+                    if ((controlWord & 0x0800U) != 0) newMask |= 0x10UL;
+                    if ((controlWord & 0x0100U) != 0) newMask |= 0x20UL;
+                    hwStatus = LecUpdateInterruptMask(DevExt, 0x34UL,
+                        newMask, FALSE);
                 }
 
                 if (NT_SUCCESS(hwStatus)) {
@@ -3196,7 +3155,6 @@ LecIoctlCfDc2110(
                         0xFB, 0x85, 0x40, 0x00
                     };
                     ULONG received = 0;
-                    ULONG rxInterruptMask;
 
                     /*
                      * Legacy FUN_0001619A calls FUN_000160A8(this, 1)
@@ -3210,17 +3168,9 @@ LecIoctlCfDc2110(
                      * masked out of the ISR. Preserve every other INTEN bit
                      * and commit only on the first fetch after startup.
                      */
-                    rxInterruptMask = (ULONG)InterlockedCompareExchange(
-                        (volatile LONG*)&DevExt->InterruptEnableShadow,
-                        0,
-                        0);
-                    if ((rxInterruptMask & 0x08UL) == 0) {
-                        status = LecCommitLegacyInterruptMask(
-                            DevExt,
-                            rxInterruptMask | 0x08UL);
-                        if (!NT_SUCCESS(status)) {
-                            break;
-                        }
+                    status = LecEnsureReceiveInterrupt(DevExt);
+                    if (!NT_SUCCESS(status)) {
+                        break;
                     }
 
                     status = LecTransportSend(
@@ -3394,8 +3344,9 @@ LecIoctlAcquireBufferedOneChannel(
     ULONG requestedBytes;
     ULONG blockBytes;
     ULONG launchCount;
-    ULONG currentMask;
-    ULONG cleanupMask;
+    ULONGLONG dmaGeneration = 0;
+    BOOLEAN dmaLaunched = FALSE;
+    BOOLEAN transferArmed = FALSE;
     ULONG gpioValue;
     ULONG iimStatus;
     ULONG mamValues[5];
@@ -3413,7 +3364,7 @@ LecIoctlAcquireBufferedOneChannel(
     volatile ULONG* errs;
     LARGE_INTEGER timeout;
     NTSTATUS status;
-    NTSTATUS disableStatus;
+    NTSTATUS disableStatus = STATUS_SUCCESS;
     BOOLEAN transferSelected = FALSE;
     BOOLEAN transferInterruptEnabled = FALSE;
     ULONG i;
@@ -3462,6 +3413,10 @@ LecIoctlAcquireBufferedOneChannel(
         FALSE,
         NULL);
 
+    if (DevExt->DmaUnknownActive || LecIsInterruptHardwareUnavailable(DevExt)) {
+        status = STATUS_DEVICE_NOT_READY;
+        goto Exit;
+    }
     transfer = LecFindTransferOwned(
         DevExt,
         token,
@@ -3598,24 +3553,21 @@ LecIoctlAcquireBufferedOneChannel(
         (volatile LONG*)&DevExt->InterruptPendingShadow,
         ~1L);
 
-    LecSetCurrentTransfer(DevExt, transfer);
+    status = LecSelectDmaTransfer(DevExt, transfer, &dmaGeneration);
+    if (!NT_SUCCESS(status)) goto CleanupTransfer;
     transferSelected = TRUE;
-
-    currentMask = (ULONG)InterlockedCompareExchange(
-        (volatile LONG*)&DevExt->InterruptEnableShadow,
-        0,
-        0);
-
-    status = LecCommitLegacyInterruptMask(
-        DevExt,
-        currentMask | 0x01UL);
-    if (!NT_SUCCESS(status)) {
+    if (!LecArmSelectedDma(DevExt, dmaGeneration)) {
+        status = STATUS_INVALID_DEVICE_STATE;
         goto CleanupTransfer;
     }
+    transferArmed = TRUE;
+    status = LecUpdateInterruptMask(DevExt, 0, 0x01UL, TRUE);
+    if (!NT_SUCCESS(status)) goto CleanupTransfer;
     transferInterruptEnabled = TRUE;
 
-    WRITE_REGISTER_ULONG(iimcl, 1UL);
-    WRITE_REGISTER_ULONG(mamRgo, launchCount);
+    status = LecLaunchSelectedDma(DevExt, dmaGeneration, iimcl,
+        mamRgo, launchCount, &dmaLaunched);
+    if (!NT_SUCCESS(status)) goto CleanupTransfer;
 
     timeout.QuadPart = -50000000LL;
     status = KeWaitForSingleObject(
@@ -3630,43 +3582,47 @@ LecIoctlAcquireBufferedOneChannel(
     }
 
 CleanupTransfer:
+    if (transferArmed && !dmaLaunched &&
+        !LecCancelSelectedDmaArm(DevExt, dmaGeneration)) {
+        (void)LecDmaCompletionFinishWait(&DevExt->DmaCompletion,
+            dmaGeneration, FALSE);
+        LecMarkDmaUnknownActive(DevExt, transfer);
+        status = STATUS_IO_DEVICE_ERROR;
+    }
     if (transferInterruptEnabled) {
-        cleanupMask = (ULONG)InterlockedCompareExchange(
-            (volatile LONG*)&DevExt->InterruptEnableShadow,
-            0,
-            0);
-
-        disableStatus = LecCommitLegacyInterruptMask(
-            DevExt,
-            cleanupMask & ~0x01UL);
-
-        if (NT_SUCCESS(status) &&
-            !NT_SUCCESS(disableStatus)) {
+        disableStatus = LecUpdateInterruptMask(DevExt, 0x01UL, 0, TRUE);
+        if (NT_SUCCESS(status) && !NT_SUCCESS(disableStatus)) {
             status = disableStatus;
         }
     }
-
+    if (dmaLaunched && LecDmaCompletionFinishCleanup(
+            &DevExt->DmaCompletion, dmaGeneration,
+            (BOOLEAN)(status == STATUS_SUCCESS),
+            (BOOLEAN)NT_SUCCESS(disableStatus))) {
+        LecMarkDmaUnknownActive(DevExt, transfer);
+        if (status == STATUS_SUCCESS) status = STATUS_IO_DEVICE_ERROR;
+    }
     if (transferSelected) {
-        LecSetCurrentTransfer(DevExt, NULL);
+        LecDeselectDmaTransfer(DevExt, transfer, dmaGeneration);
     }
 
     /*
      * FUN_00012D6A performs this IIM status cleanup after the synchronous
      * transfer and then reads ERRS.
      */
-    iimStatus = READ_REGISTER_ULONG(iimst);
-    if ((iimStatus & 0x01UL) != 0) {
-        WRITE_REGISTER_ULONG(iimcl, 0UL);
+    if (!DevExt->DmaUnknownActive && !LecIsInterruptHardwareUnavailable(DevExt)) {
+        iimStatus = READ_REGISTER_ULONG(iimst);
+        if ((iimStatus & 0x01UL) != 0) {
+            WRITE_REGISTER_ULONG(iimcl, 0UL);
+        }
+        (VOID)READ_REGISTER_ULONG(errs);
     }
-    (VOID)READ_REGISTER_ULONG(errs);
 
-    /*
-     * Once legacy validation reaches FUN_00012D6A, the handler reports the
-     * requested byte count through its four-byte output slot even when the
-     * synchronous hardware operation itself later fails.
-     */
-    LecWriteU32(SystemBuffer, requestedBytes);
-    *Information = sizeof(ULONG);
+    /* Do not advertise a completed buffer on a failed transfer. */
+    if (status == STATUS_SUCCESS) {
+        LecWriteU32(SystemBuffer, requestedBytes);
+        *Information = sizeof(ULONG);
+    }
 
     LecTrace(
         "CFDC2138 one-channel DMA: token=%lu ch=%u config=0x%08lX bytes=%lu SGTA=0x%08lX IIMTC=%lu MAMRGO=%lu status=0x%08X\n",
@@ -3722,7 +3678,13 @@ LecIoctlRegisterRead(
         return status;
     }
 
-    value = READ_REGISTER_ULONG(reg);
+    if (bar == 0 && offset == 0x084) {
+        status = LecReadInterruptMask(DevExt, &value);
+        if (!NT_SUCCESS(status)) return status;
+    }
+    else {
+        value = READ_REGISTER_ULONG(reg);
+    }
     *(PULONG)SystemBuffer = value;
     *Information = sizeof(ULONG);
 
@@ -3778,6 +3740,9 @@ LecIoctlRegisterWrite(
     LecTrace("REG-WR: BAR%u + 0x%08lX <- 0x%08lX\n",
         bar, offset, value);
 
+    if (bar == 0 && offset == 0x084) {
+        return LecWriteInterruptMask(DevExt, value);
+    }
     WRITE_REGISTER_ULONG(reg, value);
     return STATUS_SUCCESS;
 }
@@ -4205,7 +4170,7 @@ LecS65DeviceControl(
             ULONG control;
             ULONG errorMaskRequest;
             ULONG programmedErrm;
-            ULONG newInterruptMask;
+            
             volatile ULONG* errm;
 
             RtlCopyMemory(
@@ -4243,22 +4208,8 @@ LecS65DeviceControl(
                     (LONG)programmedErrm);
                 WRITE_REGISTER_ULONG(errm, programmedErrm);
 
-                newInterruptMask =
-                    (ULONG)InterlockedCompareExchange(
-                        (volatile LONG*)&devExt->InterruptEnableShadow,
-                        0,
-                        0);
-
-                if (errorMaskRequest != 0) {
-                    newInterruptMask |= 0x02UL;
-                }
-                else {
-                    newInterruptMask &= ~0x02UL;
-                }
-
-                status = LecCommitLegacyInterruptMask(
-                    devExt,
-                    newInterruptMask);
+                status = LecUpdateInterruptMask(devExt, 0x02UL,
+                    errorMaskRequest != 0 ? 0x02UL : 0, FALSE);
             }
 
             information = 0;

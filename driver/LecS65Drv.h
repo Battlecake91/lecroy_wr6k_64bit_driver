@@ -1,6 +1,7 @@
 #pragma once
 
 #include <ntddk.h>
+#include "DmaCompletion.h"
 #include <stdint.h>
 
 #define LECS65_TAG '56SL'
@@ -204,6 +205,8 @@ typedef struct _LECS65_TRANSFER {
     PMDL DescriptorMdl;
     ULONG DescriptorTablePhysical;
     ULONG TotalDwords;
+    ULONGLONG DmaGeneration;
+    BOOLEAN DmaUnsafeToFree;
     KEVENT CompletionEvent;
 } LECS65_TRANSFER, *PLECS65_TRANSFER;
 
@@ -252,6 +255,13 @@ typedef struct _LECS65_DEVICE_EXTENSION {
     LIST_ENTRY TransferList;
     LIST_ENTRY FileContextList;
     KSPIN_LOCK DmaCompletionLock;
+    LECS65_DMA_COMPLETION_TRACKER DmaCompletion;
+    volatile LONG64 DmaGenerationCounter;
+    volatile LONG64 DmaActiveGeneration;
+    volatile LONG DmaUnknownActive;
+    KSPIN_LOCK InterruptControlLock;
+    volatile LONG InterruptHardwareUnavailable;
+    BOOLEAN InterruptWriteAdmission;
     ULONG NextTransferToken;
     volatile PLECS65_TRANSFER CurrentTransfer;
 
@@ -387,6 +397,26 @@ VOID LecCloseFileContext(
     _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
     _In_ PFILE_OBJECT FileObject);
 VOID LecReleaseAllFileContexts(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
+NTSTATUS LecSelectDmaTransfer(PLECS65_DEVICE_EXTENSION DevExt,
+    PLECS65_TRANSFER Transfer, PULONGLONG Generation);
+BOOLEAN LecArmSelectedDma(PLECS65_DEVICE_EXTENSION DevExt, ULONGLONG Generation);
+BOOLEAN LecCancelSelectedDmaArm(PLECS65_DEVICE_EXTENSION DevExt, ULONGLONG Generation);
+NTSTATUS LecLaunchSelectedDma(PLECS65_DEVICE_EXTENSION DevExt,
+    ULONGLONG Generation, volatile ULONG* CompletionControl,
+    volatile ULONG* GoRegister, ULONG GoValue, PBOOLEAN DmaLaunched);
+VOID LecDeselectDmaTransfer(PLECS65_DEVICE_EXTENSION DevExt,
+    PLECS65_TRANSFER Transfer, ULONGLONG Generation);
+VOID LecMarkDmaUnknownActive(PLECS65_DEVICE_EXTENSION DevExt, PLECS65_TRANSFER Transfer);
+NTSTATUS LecWriteInterruptMask(PLECS65_DEVICE_EXTENSION DevExt, ULONG Value);
+NTSTATUS LecUpdateInterruptMask(PLECS65_DEVICE_EXTENSION DevExt,
+    ULONG ClearBits, ULONG SetBits, BOOLEAN Acquisition);
+NTSTATUS LecEnsureReceiveInterrupt(PLECS65_DEVICE_EXTENSION DevExt);
+NTSTATUS LecReadInterruptMask(PLECS65_DEVICE_EXTENSION DevExt, PULONG Value);
+NTSTATUS LecMaskInterruptsForPnp(PLECS65_DEVICE_EXTENSION DevExt);
+VOID LecInvalidateInterruptHardware(PLECS65_DEVICE_EXTENSION DevExt);
+VOID LecSetInterruptAdmission(PLECS65_DEVICE_EXTENSION DevExt, BOOLEAN Enable);
+VOID LecQuarantineInterruptAdmission(PLECS65_DEVICE_EXTENSION DevExt);
+BOOLEAN LecIsInterruptHardwareUnavailable(PLECS65_DEVICE_EXTENSION DevExt);
 VOID LecSetCurrentTransfer(
     _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
     _In_opt_ PLECS65_TRANSFER Transfer);

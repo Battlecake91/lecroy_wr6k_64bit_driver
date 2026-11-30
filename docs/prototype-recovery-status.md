@@ -74,3 +74,30 @@ full completion generation/IRQ attribution, unknown-active retention,
 INTEN/power/surprise removal coordination, safe mapping and cache
 visibility. Do not install this intermediate source. Rollback reference:
 cffc7a1ffa1da5ae28c472b6006bccb29479a78a.
+
+## Patch 3: completion ownership and synchronized INTEN
+
+Reuses DmaCompletion.c/.h, InterruptControl.c and the existing
+Batch 37 select/arm/launch/deselect helpers. Integrates the completion
+tracker into the September MAM and MTT paths without changing normal
+configuration values, response shape or interrupt acknowledgement.
+DMA bit ownership and shared INTEN updates use synchronized masked
+operations; direct INTEN read/write uses that same owner. Failed MAM
+transfer does not report completed bytes. The normal four-byte success
+response and eight-byte MTT response are preserved. Hardware
+unavailability and unknown-active admission are latched; in-flight
+legacy control/MMIO exclusion and power transitions remain open.
+
+Uncertain transfer retention is an intermediate source-only measure:
+do not unlock/free its descriptor or source pages, even on REMOVE.
+The existing WDM publication/adapter ownership group is still required;
+there is no independent physical idle proof or production recovery.
+No historical PFN DMA installation, launch or test is authorized.
+The November completion tracker does not establish hardware identity
+of a late interrupt or DMA cache/bounce-buffer visibility.
+
+Static anchor checks only; no compilation or host tests yet.
+Next: integrate the previously selected WDM mapping/publication group,
+replace PFN registration/launch dependencies, review MTT bounds and
+cache visibility, and complete PnP/power and lock-order audit.
+Rollback reference: 55f58f2d4d2383fb334ab884773faa046f392e05.
