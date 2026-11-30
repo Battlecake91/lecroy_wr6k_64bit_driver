@@ -661,3 +661,19 @@ compile the bounded Debug candidate on the existing WDK host, preserve the
 prior signed 66ef99a package and prepare only the new candidate package.
 Do not repeat verified rollback/certificate inventory unless it changes.
 No device access or installation authorization in this result.
+
+## Explicit mapping candidate WDK build (owner output, 2026-11-30)
+
+Exact build commit `54d6433ea95d17dbb639c2a413c57dbebd3198e3` (documentation-only child of dcba1320).
+MSBuild 17.14.60+43b635718, pinned WDK 10.0.28000.0, bounded Debug x64
+candidate. All 15 translation units compiled and linked without reported
+warnings/errors. Unsigned SYS SHA-256:
+`B0904B751C64AA3A8E81160C3BFE2626A74BADCC5449435D8AF839C2B3FCEC82`.
+OFFLINE BUILDS: PASS (NOT FOR INSTALLATION). Preserve the previous signed
+66ef99a package and verified rollback. Propose new package identity
+11/30/2026,0.2026.1130.2 with the same existing local test signer; previous
+key-use approval named the old candidate and version, so obtain explicit
+approval for this new package. No repeated inventory or rebuild required.
+No device access. Normal matching completion remains the historical
+compatibility boundary, not independent proof of physical PCI drain.
+Physical function and safe installation remain unqualified.
