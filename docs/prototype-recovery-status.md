@@ -430,3 +430,23 @@ Microsoft GetScatterGatherListEx documentation supports its synchronous
 bus-master release pair, but the post-transfer data visibility ambiguity
 remains. No new implementation or active hardware authorization follows
 from this review. The exact compiled candidate remains unchanged.
+
+## Verified rollback and unsigned package (owner output, 2026-11-30)
+
+Rollback export contains one INF, CAT and SYS. SHA-256:
+- INF: D3BF7CF1487A53DF5F2673A98B86ED35A67E4D569BA204BB71810990D4AC7574
+- CAT: 36033BCC6100BBA216FE3F66FE23601E98C637DBFB3B442DB7B26DC0CFA40B9F
+- SYS: E674683582D202D2362AC28F5B79400A95FEE449EA98FCD4EC07958B6A0ADB76
+
+SYS matches the installed Batch 37 image; BACKUP: PASS. This verifies
+file presence and byte identity, not a tested rollback or signature chain.
+The unsigned recovery staging directory contains exactly the copied
+candidate INF and SYS, with reported SHA-256:
+- INF: D03C43CAE73E82E2F99496D5A4FD7199996AE0E3020FC4077C2D0832D7F41E63
+- SYS: A7EA86D1654AC124FF40E49591B2918128F4B8B6FFC815129A86CFA42C749B48
+
+CANDIDATE: PASS; PACKAGE PREPARATION: PASS. No rebuild, signing,
+installation, device access or hardware launch. Next package-only step:
+identify the existing test certificate and review explicit DriverVer
+and signing authorization. No private key export or trust change.
+The DMA data-visibility qualification blocker remains unchanged.

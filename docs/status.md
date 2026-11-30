@@ -22,8 +22,9 @@ is approved.
   MAM/MTT ceiling, separate opt-in Debug build, standard GO gate closed.
   Candidate build PASS on `66ef99a3c2c88d35801d641bec88b2e8418dfa0e` without reported warnings/errors.
   Exact unsigned SYS hash recorded in recovery status. Requested read-only
-  preflight passed; rollback export and DMA qualification pending.
-  No installation.
+  preflight passed; rollback export and SYS identity verified. Unsigned
+  candidate INF/SYS staged and hashed. Signing and DMA qualification
+  pending; no installation.
 - Physical regression: pending, separately owner-approved only.
 - Current limitations and exact source-change/test history:
   [prototype-recovery-status.md](prototype-recovery-status.md).
