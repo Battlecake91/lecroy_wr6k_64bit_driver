@@ -450,3 +450,20 @@ installation, device access or hardware launch. Next package-only step:
 identify the existing test certificate and review explicit DriverVer
 and signing authorization. No private key export or trust change.
 The DMA data-visibility qualification blocker remains unchanged.
+
+## Signing prerequisites inventory (owner output, 2026-11-30)
+
+Two currently valid LocalMachine/My code-signing certificates with private
+key associations were reported: the September test certificate and the
+October Phase2C test certificate. Select by exact thumbprint only after
+matching the prior package signer and obtaining explicit key-use approval.
+Certificate details remain in local evidence; no key or certificate export.
+WDK 10.0.28000.0 x64 SignTool and x86 Inf2Cat are present. InfVerif was
+not returned by the recursive inventory of that version's bin directory;
+this does not establish absence from the entire host. Locate the tool
+before package validation, or explicitly record a tooling blocker.
+The staged INF retains DriverVer=09/25/2026,0.1.0.0. Proposed package
+identity is 11/30/2026,0.2026.1130.1, pending owner approval and package
+ranking verification. Do not edit the frozen source or overwrite the
+unsigned staging copy. No signing or installation performed. Existing
+DMA data-visibility qualification remains open.
