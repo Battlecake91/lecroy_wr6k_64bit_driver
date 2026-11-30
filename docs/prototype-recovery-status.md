@@ -784,3 +784,20 @@ Read the actual selected INF/version, both driver nodes and their ranks,
 and the latest SetupAPI install section; compare the two INF model and
 DriverVer directives. No further install retry or forced driver selection
 before the cause is established. No security setting or source changes.
+
+## Recovery device binding confirmed (owner output, 2026-11-30)
+
+CIM and PnPUtil now report oem114.inf, version 0.2026.1130.2, selected
+and installed; rank 00FF0000 equals the old oem113.inf rank, which is
+outranked by the newer date/version. SetupAPI records installation of
+best driver oem114.inf at 16:54:23, file queue success, device configuration
+and verified PnP restart at 16:54:24, Core Device Install exit 0. A second
+install invocation at 16:55:57 found oem114.inf already selected/installed,
+explaining the reported 259 (no update necessary). No ranking rejection.
+No further installation is needed. The supplied INF comparison shows the
+DriverVer change and an extra blank line on the old side. Still require
+one Windows restart as previously authorized and the existing read-only
+postboot identity check (SYS SHA-256, PnP, service) before the bounded
+XStream functional acceptance. Device binding is not waveform evidence.
+No source or binary changes; no additional hardware transition requested
+beyond the previously authorized Windows restart and limited test.
