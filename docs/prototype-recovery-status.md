@@ -467,3 +467,16 @@ identity is 11/30/2026,0.2026.1130.1, pending owner approval and package
 ranking verification. Do not edit the frozen source or overwrite the
 unsigned staging copy. No signing or installation performed. Existing
 DMA data-visibility qualification remains open.
+
+## Signing identity verified (owner output, 2026-11-30)
+
+The exported rollback SYS and CAT both report Valid Authenticode status
+and the same existing October Phase2C test certificate. This identifies
+the intended signer for the recovery package without a new certificate
+or trust-store change. It is local test trust evidence, not production
+kernel-policy certification. The x64 InfVerif 10.0.28000.0 is installed
+under Windows Kits/10/Tools/10.0.28000.0/x64, rather than bin. The required
+SignTool, Inf2Cat and InfVerif inventory is therefore complete. No package
+bytes changed. Proposed DriverVer 11/30/2026,0.2026.1130.1 and explicit
+private-key use authorization remain pending. Installation and real DMA
+qualification are separate and remain pending.

@@ -23,9 +23,9 @@ is approved.
   Candidate build PASS on `66ef99a3c2c88d35801d641bec88b2e8418dfa0e` without reported warnings/errors.
   Exact unsigned SYS hash recorded in recovery status. Requested read-only
   preflight passed; rollback export and SYS identity verified. Unsigned
-  candidate INF/SYS staged and hashed. Signing tools inventoried; InfVerif
-  location and exact certificate selection/approval pending. DMA
-  qualification pending; no installation.
+  candidate INF/SYS staged and hashed. Existing rollback signatures valid;
+  matching signer and all required WDK tools identified. Explicit signing
+  authorization and DMA qualification pending; no installation.
 - Physical regression: pending, separately owner-approved only.
 - Current limitations and exact source-change/test history:
   [prototype-recovery-status.md](prototype-recovery-status.md).
