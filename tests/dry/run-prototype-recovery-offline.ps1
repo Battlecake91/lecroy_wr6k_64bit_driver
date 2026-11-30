@@ -1,8 +1,9 @@
 # Hardware-independent recovery checks. No signing, install or device access.
 [CmdletBinding()]
-param([switch]$HostOnly)
+param([switch]$HostOnly, [switch]$BuildOnly)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if ($HostOnly -and $BuildOnly) { throw 'HostOnly and BuildOnly are mutually exclusive.' }
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Push-Location $repo
 try {
@@ -22,12 +23,16 @@ try {
         'test-pnp-publication.ps1',
         'test-pnp-irp-lifetime.ps1'
     )
-    foreach ($test in $tests) {
-        Write-Host "=== $test ==="
-        & (Join-Path $PSScriptRoot $test)
-        if (-not $?) { throw "$test failed" }
+    if (-not $BuildOnly) {
+        foreach ($test in $tests) {
+            Write-Host "=== $test ==="
+            & (Join-Path $PSScriptRoot $test)
+            if (-not $?) { throw "$test failed" }
+        }
+        Write-Host 'HOST TESTS: PASS'
+    } else {
+        Write-Host 'HOST TESTS: SKIPPED (BuildOnly)'
     }
-    Write-Host 'HOST TESTS: PASS'
     if ($HostOnly) { return }
 
     $kit = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10'

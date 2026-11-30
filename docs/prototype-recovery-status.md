@@ -13,7 +13,9 @@ new architecture, broader live admission, a merge, or a live test.
 Exact September installed binary identity, MTT variant bounds and
 DMA data visibility remain open. The experimental branch remains evidence.
 
-Current step: first lifetime prerequisite patch staged (source only).
+Current step: mapping and lifetime source integration staged; focused
+host CI passed on 0ea8e039. Exact-WDK Debug/Release build is next.
+The default launch gate is closed; do not install.
 
 ## Patch 1: IRP rundown and deferred-work teardown
 
@@ -149,3 +151,28 @@ mock/unit tests; the default also builds Debug and Release using the
 existing exact WDK 10.0.28000.0. Neither path signs, installs, opens the
 PCI device or changes boot settings. Only the default closed launch gate
 is built. Test results remain pending.
+
+## Host validation result and next build gate
+
+GitHub Actions run [46330421483](https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/actions/runs/46330421483)
+completed successfully on `0ea8e0391ad3f97bb1062c2ebb8efd010c7c452b` (Windows Server 2022,
+2026-11-30). All seven imported host-test script groups passed. Reported
+counts include descriptor layout 13/13, DMA completion 39/39,
+interleavings 2/2, concurrent completion stress 5000/5000, first-MAM gate
+21/21, synchronous SG/PnP 165/165, publication lifetime 38/38 and PnP IRP
+lifetime 10/10. The transaction/default-gate and interrupt-control tests
+also completed successfully as part of those groups. These are mock/host
+results for individual components; they do not exercise the integrated
+kernel dispatch, real DMA or oscilloscope behavior.
+
+The existing driver project pins WDK 10.0.28000.0 and toolset v143. The
+host CI does not contain a verified equivalent WDK environment. Use the
+prepared offline runner with -BuildOnly on the existing Windows build
+host to obtain exact-toolchain Debug/Release build results and SYS hashes
+without repeating the host tests. No signing, installation, driver load,
+registry, boot configuration or hardware access. Build result pending.
+The driver sources remain identical to the successful host-test commit;
+only runner/docs are changed here. Keep all live launch/admission gates
+closed. Remaining qualification blockers: data visibility, historical
+MTT 0x180 and hardware bounds, power/query and surprise-removal rundown,
+and exact September package provenance.
