@@ -14,10 +14,12 @@ It is not a project history, changelog, investigation log, or handoff archive.
 
 ## 2. Project goal and mandatory development contract
 
-**OWNER FREEZE:** restore existing September package oem99.inf / 0.2026.930.23
-unchanged. No driver source changes or new candidate builds until the owner
-explicitly confirms real operation. CI cannot establish functional acceptance.
-See the superseding restoration freeze in the development contract.
+**OWNER BASELINE RECOVERED:** oem100.inf / 0.2026.930.54 with 2 GiB RAM
+works according to the owner's practical confirmation. Preserve that exact
+binary and configuration. Do not start source changes or a new candidate
+build without explicit owner approval of the concrete scope. Source-to-binary
+identity remains unresolved; the previous September pin predates oem100.
+See the development contract and recovery ledger.
 
 Develop the functionally verified September x64 prototype into a safe,
 maintainable driver while preserving its working oscilloscope behavior.
@@ -49,21 +51,19 @@ Keep this section limited to the latest verified state. Replace obsolete values 
 - XStream on x64 has demonstrated real waveform acquisition and normal oscilloscope operation for the already-tested acquisition controls.
 - Last established real-PCI safe ABI baseline: 9/9 PASS.
 - Last established hardware regression milestone: 11/11 PASS.
-- Last verified installed package: oem114.inf, 0.2026.1130.2; startup FAILED
-  in CAAcqDescBuilder::Init. The owner requires restoring oem99.inf unchanged.
-  See `docs/status.md`.
+- Owner-confirmed functional package: oem100.inf, 0.2026.930.54, with
+  2 GiB installed RAM. Historical package hashes verified; independent
+  postboot installed hash not yet supplied. See `docs/status.md`.
 - A hardened native source implementation of legacy `SetOneRegister` IOCTL `0x0022303C` is present in the merged development revision. Debug and Release x64 builds are verified; loading and hardware behavior are not.
 - The original 43-entry legacy register list and the query/set record ABI are understood well enough for the current native implementation.
 - Batch 37 reported 22,627 successful DMA transactions but failed functional
   qualification: unavailable channel settings, suspect waveform, repeated
   relay switching on every acquisition. Further live work is stopped.
-- Preferred functional source reference is September 30 commit
-  `27fcb8c50ed7fb6a8dedc82800ffe382da17f689`; exact installed identity
-  remains to be verified. The experimental branch is evidence only.
-  Owner approved bounded recovery implementation on 2026-11-30.
-  Failed recovery branch is frozen; restoration source branch:
-  `restore/september-20260930`.
-  See `docs/prototype-recovery-status.md`. No live test is authorized.
+- Preserve source pin `27fcb8c50ed7fb6a8dedc82800ffe382da17f689`;
+  it predates the oem100 CFDC2400 changes. Candidate source is
+  `2f21a53d92ca283c42e322f2fc661c67a986e855`; provenance remains open. Active documentation branch:
+  `restore/september-20260930`. Failed recovery branch is evidence only.
+  No further live tests or implementation without specific owner approval.
 - Suspend/resume is a separate unresolved workstream: live PCI Command
   and BAR assignments were lost despite reported D0. Confirm decode and
   resource correspondence before MMIO after resume.
@@ -104,14 +104,11 @@ This section contains only work that is currently relevant across workstreams.
 
 Current project-wide decision:
 
-- Owner clarification 2026-11-30: restore real scope operation first.
-  Freeze existing functional paths; defer optional mapping replacement
-  and other improvements. Only concrete functional/safety blockers and
-  preparation of the first authorized real regression are in scope.
-  Host tests and builds alone do not constitute functional acceptance.
-- Implement the owner-approved recovery ledger scope on the September
-  tree. Intermediate source is offline only; no installation or hardware
-  tests without fresh owner approval. Defer unrelated work.
+- Owner has recovered real operation with oem100 and 2 GiB RAM. Keep the
+  working reference unchanged. Establish exact source provenance and propose
+  a narrowly scoped memory-addressing correction before implementation.
+  No broad recovery integration, new builds or live tests without fresh
+  owner approval. Defer unrelated work.
 
 Deliberately deferred:
 - Dallas WRITE support until disposable/recoverable hardware is available.
