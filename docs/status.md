@@ -26,7 +26,9 @@ is approved.
   candidate INF/SYS staged and hashed. Existing rollback signatures valid;
   matching signer and all required WDK tools identified. Package-only
   signing completed: version 0.2026.1130.1, INF/CAT/SYS validated,
-  exact signed hashes recorded. DMA qualification pending; no installation.
+  exact signed hashes recorded. Final DDI review found an unresolved
+  data-visibility contract; owner decision on narrow correction required.
+  No installation.
 - Physical regression: pending, separately owner-approved only.
 - Current limitations and exact source-change/test history:
   [prototype-recovery-status.md](prototype-recovery-status.md).

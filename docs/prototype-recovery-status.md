@@ -514,3 +514,47 @@ installation or hardware access. Preserve the signed package and prior
 rollback package. The normal completion and DMA data visibility review
 is still unresolved; successful packaging cannot close that blocker.
 No physical launch is authorized by signing approval.
+
+## Final DMA DDI review before functional installation (2026-11-30)
+
+Rechecked Microsoft GetScatterGatherListEx, FreeAdapterObject,
+FlushAdapterBuffersEx and Version 3 of the DMA Operations Interface.
+The current synchronous no-callback GetEx/FreeAdapterObject pair is
+explicitly documented. FreeAdapterObject's remarks specify resource
+release but do not state a flush/copyback guarantee. FlushAdapterBuffersEx
+explicitly describes post-transfer visibility, including SG Ex transfers,
+and requires the original map-register handle. GetEx has no such output.
+KeFlushIoBuffers is a no-op on x86/x64 in the v3 contract, so adding it
+would not resolve adapter-buffer visibility.
+
+New comparison: Microsoft's public KMDF implementation at
+`b6191d9543441329154da32f7ab9bdd97228dd3c`, src/framework/kmdf/inc/private/fxdmatransactionscattergather.hpp
+(lines 145–164 and 184–200, blob ffbdbe75aca759345eadb4903b0d98836bbc86f5)
+uses GetScatterGatherListEx with a real execution callback and later
+PutScatterGatherList. The matching .cpp TransferCompleted (lines 468–482,
+blob 2960c31a0249dd0b32ea118f5b9cd3b5b44298ca) releases through that wrapper.
+This supports a framework-specific callback path, not mixing Put with our
+synchronous no-callback allocation. Microsoft Using Scatter/Gather DMA
+explicitly documents buffer flushing by Put for the non-Ex contract.
+References:
+- https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nc-wdm-pget_scatter_gather_list_ex
+- https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nc-wdm-pfree_adapter_object
+- https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nc-wdm-pflush_adapter_buffers_ex
+- https://learn.microsoft.com/en-us/windows-hardware/drivers/kernel/version-3-of-the-dma-operations-interface
+- https://learn.microsoft.com/en-us/windows-hardware/drivers/kernel/using-scatter-gather-dma
+- https://github.com/microsoft/Windows-Driver-Frameworks/blob/b6191d9543441329154da32f7ab9bdd97228dd3c/src/framework/kmdf/inc/private/fxdmatransactionscattergather.hpp#L145-L200
+
+Disposition: no further generic packaging checks or duplicate document
+searches. Prior normal-path hardware evidence supports matching IRQ/DPC
+retirement in ordinary operation but does not independently establish
+adapter-buffer visibility or all PCI retirement conditions. The signed
+66ef99a package remains an immutable build checkpoint, not an authorized
+live candidate. The owner previously deferred the explicit mapping/flush
+replacement until functional recovery unless a necessary correction
+arises. The review did not establish the needed visibility guarantee for
+the current path. A narrow owner decision is now required: approve reuse
+of the existing DmaV3Transfer mapping/flush boundary as the necessary
+correction, or supply authoritative platform-specific evidence for the
+current no-callback GetEx data-visibility contract. No speculative register
+changes, gate expansion, implicit installation or other architecture work.
+No code or signed package changes in this review.
