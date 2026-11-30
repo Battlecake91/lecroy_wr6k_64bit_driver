@@ -54,6 +54,6 @@ existing owner, no acquisition/control changes; host CI 46425705540 PASS
 at dcba1320 (167/167 mapping-owner checks); bounded Debug WDK build PASS
 at 54d6433e. New package signing PASS (0.2026.1130.2); final hashes recorded.
 Physical acceptance blocked: identity verification still shows Batch 37.
-Recovery packages absent from Driver Store; no import in supplied SetupAPI
-excerpt. Actual preflight/installation failure unknown. Isolate package
-staging before any further live install.
+Recovery package now staged as oem114.inf (0.2026.1130.2), import exit 0.
+BCD testsigning Yes and Verifier inactive confirmed. Device binding and
+post-restart identity verification pending.

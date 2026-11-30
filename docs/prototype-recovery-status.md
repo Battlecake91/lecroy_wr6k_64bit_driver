@@ -758,3 +758,17 @@ raw output, and capture BCD/Verifier readbacks without changing settings.
 Do not delete packages, force selection, start XStream or repeat a live
 installation until the staging result and preflight are understood.
 No code or binary changes.
+
+## Recovery package staged successfully (owner output, 2026-11-30)
+
+PnPUtil /add-driver without /install succeeded, exit code 0, published
+name oem114.inf. DISM confirms version 0.2026.1130.2, dated November 30.
+Current BCD reports testsigning Yes. Driver Verifier settings show flags
+0x00000000 and no selected drivers; live /query explicitly reports no
+drivers currently verified. No changes to security settings. Staging is
+not device binding. The initial failed identity check is not attributable
+to ranking or candidate execution; the original installation output is
+still absent. Proceed with the already owner-authorized normal PnPUtil
+installation of this exact signed package, XStream closed, no forced
+selection or package removal. Verify binding and SYS identity after restart
+before any bounded GUI acceptance. No source or binary changes.
