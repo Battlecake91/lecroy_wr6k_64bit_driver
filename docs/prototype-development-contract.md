@@ -59,6 +59,21 @@ constraints remain in force.
     enforcement rule into it. Never carry forward a superseded execution
     authorization or use an old handoff as authority to change direction.
 
+## Owner priority clarification (2026-11-30)
+
+Restore practical oscilloscope operation first. Freeze the September-based
+integrated functional paths; do not replace existing implementations or
+add speculative improvements before a real known-signal functional baseline
+has been established. Mock tests and builds are prerequisites, not the
+milestone. Limit further work before the first functional regression to
+concrete blockers to safe startup/acquisition, required safety corrections
+and preparation of one owner-authorized physical test. Do not make the
+explicit map/flush backend replacement, resume support, or unrelated
+refactoring a new development workstream. This clarification does not
+waive DMA ownership, data visibility, quarantine or live authorization
+requirements. Separate a documented API uncertainty from a demonstrated
+runtime regression and do not silently claim either is resolved.
+
 ## Required patch record
 
 - Baseline commit/tree and current accepted commit/tree.

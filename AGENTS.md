@@ -104,6 +104,12 @@ These constraints remain until explicitly superseded by better evidence and an o
 This section contains only work that is currently relevant across workstreams.
 
 Current project-wide decision:
+
+- Owner clarification 2026-11-30: restore real scope operation first.
+  Freeze existing functional paths; defer optional mapping replacement
+  and other improvements. Only concrete functional/safety blockers and
+  preparation of the first authorized real regression are in scope.
+  Host tests and builds alone do not constitute functional acceptance.
 - Implement the owner-approved recovery ledger scope on the September
   tree. Intermediate source is offline only; no installation or hardware
   tests without fresh owner approval. Defer unrelated work.

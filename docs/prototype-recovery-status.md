@@ -267,7 +267,7 @@ current 0x80 gate pending extent/termination review; no synthetic replay,
 request rewriting to 0x80 or arbitrary length expansion. Raw traces have
 not been reopened in this review; evidence is the checked-in summary.
 
-### Owner decision required: explicit WDM map/flush boundary
+### Recorded alternative: explicit WDM map/flush boundary (deferred by owner)
 
 The selected GetEx path has no documented MapRegisterBase output; its
 FreeAdapterObject documentation covers resource release, not the required
@@ -298,3 +298,39 @@ completion contract is still required; no software state or flush call
 can prove it independently. Do not broaden admission or perform live
 validation without fresh owner authorization. No architecture change
 is made by this patch.
+
+## Functional restoration priority (owner clarification, 2026-11-30)
+
+First establish a functioning real oscilloscope baseline; defer the proposed
+mapping-backend replacement and nonessential changes. Freeze source at
+`8e60f841590edca0c822aa16a527c0d13b6cc14f` for candidate review. No C/header/project changes in this
+priority record. The launch gate is still closed, and a physical test
+requires explicit scope-specific authorization and preflight.
+
+Microsoft documents synchronous GetScatterGatherListEx plus
+FreeAdapterObject as a supported allocation/release pair for bus-master
+DMA. This is evidence for retaining the selected path, not proof of
+post-transfer data visibility or physical idle. FlushAdapterBuffersEx
+remarks still require correct transferred-data visibility and describe an
+original map-register handle. Review this ambiguity as a narrowly bounded
+qualification issue; do not implement the proposed alternative merely
+because it exists. Preserve safe mapping, exact mapped extent, normal
+completion/retirement and uncertain-active retention. The historical 0x180
+variant is an evidenced compatibility risk, not authority to expand the
+hardware transfer bounds. Resume and forced removal tests are deferred.
+
+First milestone: normal cold-start XStream startup, known single-channel
+signal waveform, stable repeated acquisition and expected control/relay
+behavior. Record PASS/FAIL/NOT TESTED on the actual candidate; stop on
+unexpected relays, waveform corruption, errors or uncertain DMA. Only
+then extend the functional matrix and consider optional modifications.
+The actual run parameters and safe finite admission must be reviewed
+before producing an installable candidate. No active test is authorized
+by this clarification; no gate was opened.
+
+References: Microsoft GetScatterGatherListEx, FreeAdapterObject and
+FlushAdapterBuffersEx DDI documentation already linked above; the
+FreeAdapterObject reference is
+https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nc-wdm-pfree_adapter_object.
+
+Host CI on the frozen source: [46332517788](https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/actions/runs/46332517788) PASS. This does not validate integrated PnP or real acquisition.
