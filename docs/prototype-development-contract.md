@@ -1,5 +1,28 @@
 # Prototype-first development contract
 
+## Owner-mandated September restoration freeze (2026-11-30)
+
+This decision supersedes all earlier recovery implementation plans, including
+the ban on restoring the historical package for baseline verification.
+The owner explicitly requires restoring the existing September package
+(oem99.inf, 0.2026.930.23) unchanged and testing it himself before any
+further driver source modification. The original source reference is
+27fcb8c50ed7fb6a8dedc82800ffe382da17f689. No code change, refactoring,
+DMA substitution, build, re-signing or CI milestone may stand in for this
+restoration. Only the owner's explicit practical functional confirmation
+establishes the baseline. Even after confirmation, each subsequent patch
+requires a concrete scope and owner authorization; do not combine changes
+before the owner has accepted the preceding functional state.
+
+The historical PFN-based DMA implementation is not production-safety
+qualified. The owner has authorized restoration of the previously used
+package for a bounded ordinary functional check, not arbitrary experiments,
+security-setting changes or production qualification. Keep the existing
+packages and backups. Record the restored INF/version, signer and SYS hash;
+source-to-binary cryptographic provenance remains unverified. If startup
+or operation fails, stop and preserve evidence; do not silently substitute
+another candidate. No driver implementation work until owner PASS.
+
 Owner decision, 2026-11-29. Mandatory for every implementation chat, local
 agent and branch. This contract takes precedence over older implementation
 plans, milestone checklists and handoffs. Only the owner may explicitly

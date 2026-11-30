@@ -323,8 +323,9 @@ test and the owner's subsequent practical no-malfunction report.
 Build 1002 and INF version are identifiers, not cryptographic proof of
 source identity. Seek archived package/manifest and SHA-256 locally,
 read-only; absence of a surviving archive is an explicit evidence gap.
-Do not reinstall the historical package or claim individual feature
-results that were not recorded.
+The owner superseded the historical reinstall prohibition on November 30
+for restoration of oem99.inf unchanged. No source modification until owner
+functional PASS. Do not claim individual feature results not recorded.
 
 ### Patch sequence and acceptance gate
 

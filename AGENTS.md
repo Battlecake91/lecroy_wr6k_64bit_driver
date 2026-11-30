@@ -14,6 +14,11 @@ It is not a project history, changelog, investigation log, or handoff archive.
 
 ## 2. Project goal and mandatory development contract
 
+**OWNER FREEZE:** restore existing September package oem99.inf / 0.2026.930.23
+unchanged. No driver source changes or new candidate builds until the owner
+explicitly confirms real operation. CI cannot establish functional acceptance.
+See the superseding restoration freeze in the development contract.
+
 Develop the functionally verified September x64 prototype into a safe,
 maintainable driver while preserving its working oscilloscope behavior.
 
@@ -44,16 +49,9 @@ Keep this section limited to the latest verified state. Replace obsolete values 
 - XStream on x64 has demonstrated real waveform acquisition and normal oscilloscope operation for the already-tested acquisition controls.
 - Last established real-PCI safe ABI baseline: 9/9 PASS.
 - Last established hardware regression milestone: 11/11 PASS.
-- The current x64 test package is `oem113.inf`, version `0.2026.1129.4`,
-  with System32 SYS SHA-256
-  `E674683582D202D2362AC28F5B79400A95FEE449EA98FCD4EC07958B6A0ADB76`.
-  Batch 37 installed it once; device OK/problem 0 and service running.
-  WDM-v3 MAM and MTT share a finite 100000-admission budget per FDO.
-  Updated native runner passed the installation capture. Hardware
-  preflight passed and the authorized GUI session is consumed.
-  The owner reports unavailable channel adjustments and a suspect
-  displayed trace. Analyze existing evidence before further live
-  work; waveform correctness remains unqualified. See `docs/status.md`.
+- Last verified installed package: oem114.inf, 0.2026.1130.2; startup FAILED
+  in CAAcqDescBuilder::Init. The owner requires restoring oem99.inf unchanged.
+  See `docs/status.md`.
 - A hardened native source implementation of legacy `SetOneRegister` IOCTL `0x0022303C` is present in the merged development revision. Debug and Release x64 builds are verified; loading and hardware behavior are not.
 - The original 43-entry legacy register list and the query/set record ABI are understood well enough for the current native implementation.
 - Batch 37 reported 22,627 successful DMA transactions but failed functional
@@ -63,7 +61,8 @@ Keep this section limited to the latest verified state. Replace obsolete values 
   `27fcb8c50ed7fb6a8dedc82800ffe382da17f689`; exact installed identity
   remains to be verified. The experimental branch is evidence only.
   Owner approved bounded recovery implementation on 2026-11-30.
-  Active source branch: `recovery/september-prototype`.
+  Failed recovery branch is frozen; restoration source branch:
+  `restore/september-20260930`.
   See `docs/prototype-recovery-status.md`. No live test is authorized.
 - Suspend/resume is a separate unresolved workstream: live PCI Command
   and BAR assignments were lost despite reported D0. Confirm decode and

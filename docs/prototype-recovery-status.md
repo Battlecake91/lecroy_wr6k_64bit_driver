@@ -827,3 +827,20 @@ September functional source and current candidate at the actual failing
 call path, using existing private logs/dump if needed. No public raw dump,
 no further feature work. First priority is recovery of previously working
 startup, not additional dry-test milestones.
+
+## Owner-directed exact September restoration (2026-11-30)
+
+After failed 0.2026.1130.2 startup, owner expressly orders restoration of
+the unchanged September driver before any further code changes, with
+functional acceptance exclusively by owner. Historical canonical evidence
+at 27fcb8c5, docs/cfdc2194-status-latch-investigation.md, identifies
+installed oem99.inf, version 0.2026.930.23, build query 1002, and owner's
+September 30 practical no-malfunction report. November 30 Driver Store
+inventory confirms oem99.inf survives. Exact historical SYS SHA-256 and
+source-to-binary provenance not established. Restore the existing package
+using the normal device-specific manual driver selection workflow, no
+package deletion or rebuild, no security-setting changes. Keep failed
+recovery branch frozen, preserve packages. Source restoration branch
+restore/september-20260930 uses exact historical source tree with docs-only
+freeze rules. Owner PASS pending. Known historical PFN-based mapping is
+not a production safety guarantee.
