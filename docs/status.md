@@ -7,8 +7,8 @@ interrupt mask and IRP/file lifetime prerequisites integrated in source.
 The default DMA launch gate is closed. No installation or hardware test
 is approved.
 
-- Last host CI: [46332517788](https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/actions/runs/46332517788),
-  success at `8e60f841590edca0c822aa16a527c0d13b6cc14f`.
+- Last host CI: [46333688081](https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/actions/runs/46333688081),
+  success at `66ef99a3c2c88d35801d641bec88b2e8418dfa0e`.
 - Pinned-WDK build on `f6be21b4582f7bbcd06963db831ac1c95729f56e`:
   Debug and Release x64 PASS, no reported errors or warnings.
   Exact hashes recorded in the recovery status. Closed launch gate.
@@ -20,7 +20,9 @@ is approved.
   or necessary safety qualification. Launch gate remains closed.
 - First bounded candidate preparation approved; shared existing 100000
   MAM/MTT ceiling, separate opt-in Debug build, standard GO gate closed.
-  Candidate build/preflight/qualification pending; no installation.
+  Candidate build PASS on `66ef99a3c2c88d35801d641bec88b2e8418dfa0e` without reported warnings/errors.
+  Exact unsigned SYS hash recorded in recovery status; read-only preflight
+  and qualification pending; no installation.
 - Physical regression: pending, separately owner-approved only.
 - Current limitations and exact source-change/test history:
   [prototype-recovery-status.md](prototype-recovery-status.md).

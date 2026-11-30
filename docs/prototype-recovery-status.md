@@ -363,4 +363,25 @@ review test scope and known signal, preserve rollback and capture evidence.
 Do not infer physical idle from a software counter. Resume and forced
 removal are out of scope. No active hardware commands have been issued.
 Rollback: `7e261c9727d00e0966748f4294685cd72aa369c9`. Existing host CI covers the reused finite gate, not
-its new kernel integration; candidate WDK build pending.
+its new kernel integration; candidate WDK build result below.
+
+## Functional candidate build checkpoint (owner output, 2026-11-30)
+
+Exact source: `66ef99a3c2c88d35801d641bec88b2e8418dfa0e`, WDK 10.0.28000.0, MSBuild
+17.14.60+43b635718. The opt-in bounded Debug x64 candidate compiled all
+15 translation units and linked without reported warnings/errors.
+Unsigned SYS SHA-256:
+`A7EA86D1654AC124FF40E49591B2918128F4B8B6FFC815129A86CFA42C749B48`.
+The owner output explicitly ends OFFLINE BUILDS: PASS (NOT FOR INSTALLATION).
+Host CI [46333688081](https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/actions/runs/46333688081) also passed.
+No new code changes; freeze the compiled candidate.
+
+Next checkpoint is read-only verification of current installed package,
+service, SYS identity, candidate hash, XStream process state, boot and
+Verifier settings, before any separate installation authorization. The
+current candidate output path differs from the old September packaging
+scripts' expected x64/Debug path; do not use those scripts to rebuild or
+install this candidate implicitly. Preserve the existing package for
+rollback. The GetEx data visibility/normal retirement contract remains
+open; a build or finite launch budget does not establish that contract.
+No install, active device request, launch or setting change in this record.
