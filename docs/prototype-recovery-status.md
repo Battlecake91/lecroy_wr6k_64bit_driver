@@ -881,3 +881,12 @@ the fatal dialog and not necessarily the same cause as the new candidate.
 Do not change RAM/BCD settings based on this hypothesis. Inspect existing
 local logs and both minidumps without restarting XStream; retain private
 artifacts locally. No new code or system configuration changes.
+
+Owner log inventory confirms both crash dumps survive (151: 898530 bytes;
+152: 957427 bytes). HWError.mauiLog (8883900 bytes), system.mauiLog
+(101112 bytes), BootTime.txt and other MAUI logs were updated at the
+September startup failure. Initial text filter excluded .mauiLog files;
+its empty output therefore does not rule out relevant errors. Next read
+existing log format, recent error records and boot timing; do not launch
+XStream, modify settings, or publish private dumps or raw logs. No new
+root cause established. Owner-only acceptance freeze remains in force.
