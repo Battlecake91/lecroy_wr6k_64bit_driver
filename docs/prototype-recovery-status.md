@@ -15,7 +15,9 @@ DMA data visibility remain open. The experimental branch remains evidence.
 
 Current step: mapping and lifetime source integration staged; focused
 host CI passed on 0ea8e039. Both exact-WDK builds passed without reported
-warnings on f6be21b. Qualification review remains open.
+warnings on f6be21b. QUERY/CANCEL parent coupling is now staged; the new
+source still requires a build. Explicit DMA API qualification decision
+is pending.
 The default launch gate is closed; do not install.
 
 ## Patch 1: IRP rundown and deferred-work teardown
@@ -235,3 +237,64 @@ References:
 
 MTT 0x180 evidence, surprise-removal/power coordination and the historical
 installed-binary identity remain unresolved as previously recorded.
+
+## Patch 5: PnP query/cancel coupling and qualification findings
+
+Specific defect: the recovery QUERY/CANCEL branches closed only FDO IOCTL
+admission, not the WDM parent gate, and reopened admission on lower-stack
+status alone. Adapt the November reference's existing publication
+reference and BeginQuery/CancelQuery calls to the recovery Device.c.
+After drain, close parent admission before forwarding QUERY; only reopen
+when the parent snapshot is Started+D0, admission open, no pending query
+and no unknown-active state. CANCEL after a rejected local QUERY retains
+lower-stack status and does not cancel an absent parent query. Failed
+parent acquisition is fail-closed. PnP outside these cases and the entire
+normal acquisition path are unchanged. The parent primitives have existing
+host tests, but the modified live dispatch is not directly covered by them.
+No build or installation of this patch yet. Rollback: `0dd19bbfe87aae2e28cacc04e8cff279dfb75af8`.
+Power transition synchronization and in-flight surprise removal still
+require separate review; this is not a suspend/resume implementation.
+
+MTT evidence: Batch 37 docs/ioctl-map.md lines 3536–3588 summarize two
+complete original traces (279 and 286 calls), all opcode 0x51, 1024-byte
+registrations, one launch value 0x0180 in each trace, successful responses.
+The recovered 0x160DC checks (launch_value << 3) >= transfer_data_bytes;
+0x171DE uses independent IIMTC and MTTRGO values. The exact FPGA launch
+unit is not known from host code (same document lines 2502–2516). Thus
+0x0180 is an evidenced compatibility requirement, not proof that the
+board will remain within the mapped extent under all conditions. Retain
+current 0x80 gate pending extent/termination review; no synthetic replay,
+request rewriting to 0x80 or arbitrary length expansion. Raw traces have
+not been reopened in this review; evidence is the checked-in summary.
+
+### Owner decision required: explicit WDM map/flush boundary
+
+The selected GetEx path has no documented MapRegisterBase output; its
+FreeAdapterObject documentation covers resource release, not the required
+post-device-to-memory cache/data visibility guarantee. The Microsoft
+FlushAdapterBuffersEx contract requires the original map-register handle.
+CPU cache coherence on x64 alone cannot establish absence of bounce or
+adapter buffering. No source evidence identifies this as the relay or
+waveform regression cause.
+
+The already existing, excluded DmaV3Transfer.c/.h in Batch 37 implements
+GetDmaTransferInfo, AllocateAdapterChannelEx, MapTransferEx, explicit
+FlushAdapterBuffersEx and FreeAdapterObject using the real handle.
+It is a NO-LAUNCH implementation only; it cannot simply be enabled as a
+live replacement. Proposed bounded correction, for owner approval:
+reuse the explicit DDI allocation/mapping/flush implementation inside
+one existing persistent WDM owner, replacing only the GetEx/retirement
+boundary; retain DmaPnpPublication, DmaPnpStage ownership/rundown,
+DmaTransaction, DmaLayout, DmaCompletion and the September IOCTL, setup,
+IRQ and response semantics. Do not ship two competing mapping paths.
+Review actual DDI IRQL and lock contracts, failure/partial-map cleanup,
+map-register budget, persistent ownership and cancellation, and the
+normal-completion versus independent-idle distinction. Retire only after
+qualified normal completion and successful flush; retain on uncertain
+GO or failed flush. Do not assume the existing no-launch release helper
+is valid after GO. Add mock tests of ordering and failed-flush retention;
+rebuild both configurations with gates closed. A board-idle/normal
+completion contract is still required; no software state or flush call
+can prove it independently. Do not broaden admission or perform live
+validation without fresh owner authorization. No architecture change
+is made by this patch.

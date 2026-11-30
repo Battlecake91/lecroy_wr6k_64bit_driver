@@ -492,11 +492,44 @@ LecS65Pnp(
 
     case IRP_MN_QUERY_STOP_DEVICE:
     case IRP_MN_QUERY_REMOVE_DEVICE:
-        LecSetIoctlAdmission(devExt, FALSE);
-        LecDrainIoctls(devExt);
-        status = LecForwardAndWait(devExt, Irp);
-        if (!NT_SUCCESS(status) && devExt->Started && !devExt->Removed) {
-            LecSetIoctlAdmission(devExt, TRUE);
+        {
+            LECS65_DMA_PNP_PUBLICATION_REFERENCE reference = {0};
+            LECS65_DMA_PNP_SNAPSHOT snapshot;
+
+            LecSetIoctlAdmission(devExt, FALSE);
+            LecDrainIoctls(devExt);
+            if (!devExt->Started) {
+                return LecForwardLockedIrp(devExt, Irp, FALSE);
+            }
+            if (devExt->DmaPnpPublication == NULL) {
+                status = STATUS_DEVICE_NOT_READY;
+            }
+            else {
+                status = LecDmaPnpPublicationAcquire(
+                    devExt->DmaPnpPublication, &reference);
+                if (NT_SUCCESS(status)) {
+                    status = LecDmaPnpBeginQuery(reference.Parent);
+                    if (NT_SUCCESS(status)) {
+                        status = LecForwardAndWait(devExt, Irp);
+                        if (!NT_SUCCESS(status)) {
+                            (void)LecDmaPnpCancelQuery(reference.Parent);
+                        }
+                    }
+                    /* Do not reopen a pending query, stopped, powered-down
+                     * or quarantined parent on a lower rejection. */
+                    LecDmaPnpSnapshot(reference.Parent, &snapshot);
+                    if (!NT_SUCCESS(status) && snapshot.AdmissionOpen &&
+                        !snapshot.QueryPending &&
+                        snapshot.State == LecDmaPnpStarted &&
+                        snapshot.PowerState == LecDmaPowerD0 &&
+                        !snapshot.UnknownActive &&
+                        devExt->Started && !devExt->Removed) {
+                        LecSetIoctlAdmission(devExt, TRUE);
+                    }
+                    (void)LecDmaPnpPublicationRelease(
+                        devExt->DmaPnpPublication, &reference);
+                }
+            }
         }
         Irp->IoStatus.Status = status;
         IoReleaseRemoveLock(&devExt->RemoveLock, Irp);
@@ -506,8 +539,35 @@ LecS65Pnp(
     case IRP_MN_CANCEL_STOP_DEVICE:
     case IRP_MN_CANCEL_REMOVE_DEVICE:
         status = LecForwardAndWait(devExt, Irp);
-        if (NT_SUCCESS(status) && devExt->Started && !devExt->Removed) {
-            LecSetIoctlAdmission(devExt, TRUE);
+        if (NT_SUCCESS(status) && devExt->Started &&
+            !devExt->Removed && devExt->DmaPnpPublication != NULL) {
+            LECS65_DMA_PNP_PUBLICATION_REFERENCE reference = {0};
+            LECS65_DMA_PNP_SNAPSHOT snapshot;
+            NTSTATUS lifetimeStatus = LecDmaPnpPublicationAcquire(
+                devExt->DmaPnpPublication, &reference);
+            if (NT_SUCCESS(lifetimeStatus)) {
+                LecDmaPnpSnapshot(reference.Parent, &snapshot);
+                /* A CANCEL may follow a locally rejected QUERY.
+                 * Keep the lower status and do not cancel a nonexistent
+                 * parent query. Reopen only a ready parent. */
+                if (snapshot.QueryPending) {
+                    lifetimeStatus = LecDmaPnpCancelQuery(reference.Parent);
+                }
+                LecDmaPnpSnapshot(reference.Parent, &snapshot);
+                if (NT_SUCCESS(lifetimeStatus) &&
+                    snapshot.AdmissionOpen && !snapshot.QueryPending &&
+                    snapshot.State == LecDmaPnpStarted &&
+                    snapshot.PowerState == LecDmaPowerD0 &&
+                    !snapshot.UnknownActive) {
+                    LecSetIoctlAdmission(devExt, TRUE);
+                }
+                (void)LecDmaPnpPublicationRelease(
+                    devExt->DmaPnpPublication, &reference);
+            }
+            if (!NT_SUCCESS(lifetimeStatus)) {
+                LecTrace("CANCEL: DMA admission remains closed: 0x%08X\n",
+                    lifetimeStatus);
+            }
         }
         Irp->IoStatus.Status = status;
         IoReleaseRemoveLock(&devExt->RemoveLock, Irp);

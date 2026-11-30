@@ -12,6 +12,10 @@ is approved.
 - Pinned-WDK build on `f6be21b4582f7bbcd06963db831ac1c95729f56e`:
   Debug and Release x64 PASS, no reported errors or warnings.
   Exact hashes recorded in the recovery status. Closed launch gate.
+- QUERY/CANCEL parent coupling staged after the clean build; new source
+  build pending. No resume qualification.
+- Explicit map/flush boundary proposal requires owner review before
+  replacing the previously selected GetEx path.
 - Physical regression: pending, separately owner-approved only.
 - Current limitations and exact source-change/test history:
   [prototype-recovery-status.md](prototype-recovery-status.md).
