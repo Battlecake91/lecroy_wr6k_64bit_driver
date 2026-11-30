@@ -408,3 +408,25 @@ Version-3 interface documentation states KeFlushIoBuffers is a no-op on
 x86/x64; this does not resolve adapter buffering. Do not claim a proven
 flush defect or a proven safe retirement on this basis. The existing
 candidate remains frozen, no installation or physical launch yet.
+
+## Package preparation checkpoint (2026-11-30)
+
+The owner reported the rollback export directory, but not the actual
+export success and file hashes. Verify the exported INF/CAT/SYS and exact
+SYS hash against the recorded Batch 37 on-disk image before treating it
+as a usable rollback. Batch 37 is not a source or functional baseline.
+Prepare an isolated unsigned copy of the already built recovery SYS and
+source INF, without rebuilding or invoking the old install scripts.
+Signing, version selection and installation remain separate authorization
+boundaries. Do not copy certificates or change trust/boot settings.
+
+Historical normal completion evidence is documented in the experimental
+reference [dma-lifetime-and-timeout.md](https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/blob/5fe3c025044cf42d5b8a042510d45dc5a430b2bd/docs/dma-lifetime-and-timeout.md#current-normal-completion-boundary):
+Batch 23 one matching hardware completion, release and unregister, and
+subsequent repeated historical acquisitions. This supports preserving the
+matching normal-completion contract and retaining uncertain outcomes;
+it does not prove physical PCI drain or adapter-buffer visibility. The
+Microsoft GetScatterGatherListEx documentation supports its synchronous
+bus-master release pair, but the post-transfer data visibility ambiguity
+remains. No new implementation or active hardware authorization follows
+from this review. The exact compiled candidate remains unchanged.
