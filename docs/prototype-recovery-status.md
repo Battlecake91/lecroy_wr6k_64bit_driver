@@ -871,3 +871,13 @@ Preserve both dumps locally. Investigate changed host/application state
 and actual failing memory initialization path using passive evidence.
 The differing segment count does not prove a specific cause. No code,
 configuration or security changes, repeated startup or new package build.
+
+Read-only source review of original Acquisition.c (27fcb8c5, lines
+149–245) confirms descriptor table and user source page physical addresses
+above 4 GiB are rejected with STATUS_NOT_SUPPORTED and distinct trace
+messages. Ioctl.c CFDC2124 registration logs actual status and byte count.
+This is a possible September-specific failure path, not established by
+the fatal dialog and not necessarily the same cause as the new candidate.
+Do not change RAM/BCD settings based on this hypothesis. Inspect existing
+local logs and both minidumps without restarting XStream; retain private
+artifacts locally. No new code or system configuration changes.
