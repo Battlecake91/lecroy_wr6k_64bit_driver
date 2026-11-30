@@ -558,3 +558,17 @@ correction, or supply authoritative platform-specific evidence for the
 current no-callback GetEx data-visibility contract. No speculative register
 changes, gate expansion, implicit installation or other architecture work.
 No code or signed package changes in this review.
+
+## Owner-reported device recognition regression (2026-11-30)
+
+Owner reports that XStream no longer recognizes the scope. Treat this as
+an immediate functional regression and suspend further development and
+optional DMA work. Actual installed package, on-disk SYS identity, PnP
+status, service state and failure location at the time of this report
+are not yet known. The last confirmed state was a signed but uninstalled
+recovery candidate and the previously installed Batch 37 package. Do not
+attribute the new symptom to a particular binary without evidence.
+First obtain a read-only device/service/package snapshot and determine
+whether recognition fails at PCI/PnP, driver startup or XStream. No new
+build, package modification, installation or hardware command is
+performed or authorized by this report.

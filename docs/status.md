@@ -34,3 +34,7 @@ is approved.
   [prototype-recovery-status.md](prototype-recovery-status.md).
 - Approved scope and acceptance criteria:
   [prototype-recovery-ledger.md](prototype-recovery-ledger.md).
+
+**Immediate regression:** Owner reports XStream no longer recognizes the
+scope. Freeze development; establish actual installed binary and PnP/service
+state before any correction. Cause and current installed package unverified.
