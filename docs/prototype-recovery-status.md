@@ -988,3 +988,17 @@ scope, nor establish host configuration changes. Do not circumvent that
 scope; owner can inspect files directly or explicitly grant permitted
 read access. No installs, source modifications or new builds. Owner-only
 functional freeze remains in force.
+
+## Correction to Codex package identification
+
+The second owner-supplied Codex report corrects the first report: the
+archived x64/Debug/package INF actually declares DriverVer
+09/29/2026,0.2026.930.54, corresponding to oem100.inf, not oem99.inf
+0.2026.930.23. The two whole-file SYS hashes therefore represent different
+package versions, not an established same-version discrepancy. Archived
+package B SYS size 67448 bytes; valid historical test signer thumbprint
+DBB8F215BE00ACA1D6F7D258773DBE8748387D90. Package A was not accessible to
+Codex; no PE comparison was performed. Owner may explicitly provide copies
+of the two packages and selected existing XStream logs/dumps in a permitted
+local workspace, keeping evidence private and outside tracked repository
+files. No installation or source change. Owner-only gate remains closed.

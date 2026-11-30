@@ -24,7 +24,6 @@ measurement/control results not yet specified. Investigate host/application
 state and existing failure evidence; x64 functional gate remains closed.
 
 
-Local Codex report found a second same-version September SYS with a
-different whole-file SHA-256; executable equivalence and provenance
-unknown. Compare archived and exported binaries offline. No further
-installation or source changes. XStream logs/dumps were not inspected.
+Second Codex report corrects earlier package identity: archived package
+is oem100.inf 0.2026.930.54, not another 0.2026.930.23 binary. PE comparison
+and XStream log/dump analysis remain pending. No source changes.
