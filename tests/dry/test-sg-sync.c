@@ -813,9 +813,12 @@ int main(void)
     copyRace.Errors = 0;
     worker = CreateThread(NULL, 0, concurrentCopy, &copyRace, 0, NULL);
     freesBefore = freeCalls;
-    check("first release unmaps exactly once",
-        LecSgSyncReleaseNoLaunch(&owner, id) == STATUS_SUCCESS &&
-        freeCalls == freesBefore + 1);
+    {
+        LONG flushesBefore = flushCalls;
+        check("first release flushes and unmaps exactly once",
+            LecSgSyncReleaseNoLaunch(&owner, id) == STATUS_SUCCESS &&
+            flushCalls == flushesBefore + 1 && freeCalls == freesBefore + 1);
+    }
     WaitForSingleObject(worker, INFINITE);
     CloseHandle(worker);
     check("copy versus release cannot see freed mapping",

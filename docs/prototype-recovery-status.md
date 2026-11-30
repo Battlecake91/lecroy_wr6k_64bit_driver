@@ -645,3 +645,9 @@ existing host mock to exercise the exact DDIs and flush-failure retention.
 Source review and CI pending, no hardware action or installation. Prior
 signed 66ef99a preserved; rollback source 26ba28b1. No claim of independent
 physical PCI drain proof or waveform qualification.
+
+First CI [46425457368](https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/actions/runs/46425457368)
+failed at host compilation only: C4018 signed/unsigned comparison in the
+new list-buffer extent guard (DmaSyncStage.c:64), treated as error by /WX.
+Corrected the offset type to ULONG; added an explicit once-only flush
+assertion to existing no-launch release case. No hardware run.

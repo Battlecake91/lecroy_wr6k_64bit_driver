@@ -61,9 +61,9 @@ LecSgSyncValidateMappedList(
     ULONGLONG total = 0;
 
     if (Stage->List == NULL || Stage->List->NumberOfElements == 0 ||
-        Stage->ListBytes < FIELD_OFFSET(SCATTER_GATHER_LIST, Elements) ||
+        Stage->ListBytes < (ULONG)FIELD_OFFSET(SCATTER_GATHER_LIST, Elements) ||
         Stage->List->NumberOfElements >
-            (Stage->ListBytes - FIELD_OFFSET(SCATTER_GATHER_LIST, Elements)) /
+            (Stage->ListBytes - (ULONG)FIELD_OFFSET(SCATTER_GATHER_LIST, Elements)) /
                 sizeof(SCATTER_GATHER_ELEMENT)) {
         return STATUS_INVALID_BUFFER_SIZE;
     }
