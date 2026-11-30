@@ -1002,3 +1002,26 @@ Codex; no PE comparison was performed. Owner may explicitly provide copies
 of the two packages and selected existing XStream logs/dumps in a permitted
 local workspace, keeping evidence private and outside tracked repository
 files. No installation or source change. Owner-only gate remains closed.
+
+## Local A/B package and XStream evidence (owner-supplied Codex report)
+
+Package A oem99.inf 0.2026.930.23: SYS 66424 bytes, SHA-256
+24FD50347927FAD214007B6D52D4C32104CAB517E4BBA8937DEC3CC099F916A5;
+INF 7D3FEFE46B9377183FE7786FC1BCB778FE57F8056A8DB53E2E6E02103FB98204;
+CAT 26D538FAD4FAC1184846E1BF70DB821A60ACCD9BC52E902E03A74489382B751F.
+SYS timestamp 2026-09-30 00:23:31 local. Package B oem100.inf
+0.2026.930.54: SYS 67448 bytes, previously recorded hashes confirmed,
+SYS timestamp 00:54:39 local. INF comparison shows DriverVer difference.
+No PE section comparison, matched PDB, or cryptographic original-build
+provenance established. Historical owner-positive report remains strongest
+for A. system.mauiLog includes NumSeg 40 and 300, Segment/Timebase
+Descriptor failures and Data Transfer Failed entries (3072/21504 bytes);
+ordering and actual failing status not established. Dumps 151/152/154
+exist but no debugger stack or exception analysis was performed. No
+conclusion of common underlying cause. Next read-only work: extract
+chronological log context and compare PE sections with built-in PowerShell;
+check current host memory/BCD against any actual historical record. The
+reviewed November kernel qualification docs report approximately 8 GiB
+RAM, not proof of September memory configuration. No RAM/BCD changes,
+new XStream launch, code, build or driver installation. Owner-only gate
+remains closed.

@@ -27,3 +27,8 @@ state and existing failure evidence; x64 functional gate remains closed.
 Second Codex report corrects earlier package identity: archived package
 is oem100.inf 0.2026.930.54, not another 0.2026.930.23 binary. PE comparison
 and XStream log/dump analysis remain pending. No source changes.
+
+Local evidence now confirms both package identities and all three hashes;
+PE section differences and historical source-to-binary proof unresolved.
+XStream system log contains descriptor and Data Transfer Failed entries;
+causal ordering/status unresolved, dumps not decoded. Offline diagnosis only.
