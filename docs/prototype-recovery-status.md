@@ -334,3 +334,33 @@ FreeAdapterObject reference is
 https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nc-wdm-pfree_adapter_object.
 
 Host CI on the frozen source: [46332517788](https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/actions/runs/46332517788) PASS. This does not validate integrated PnP or real acquisition.
+
+## First functional candidate preparation (owner approved, 2026-11-30)
+
+The owner approved preparation of the first bounded functional candidate.
+No backend replacement, protocol change or optional feature work. The
+existing November shared MAM/MTT admission callback is reused in the
+recovery wrapper. The same per-FDO maximum of 100000 admissions is retained,
+not increased; it is a ceiling, not a requested transfer count. The
+standard Debug/Release builds still have GO disabled. Explicit
+LecRecoveryCandidate=true is a separate output tree; enabled builds require
+a positive finite ceiling no greater than that prior bound. No reset or
+separate MTT allowance. The offline runner -BuildOnly -Candidate compiles
+one Debug candidate, prints its hash, and does not sign/install/load it.
+At the final GO boundary, serialize admission closure and surprise
+invalidation using the existing InterruptControlLock -> ISR order.
+This closes the specific late-GO race, not all in-flight MMIO races.
+Normal MAM/MTT setup, data extent, descriptor encoding, IRQ acknowledgement
+and response format are unchanged. Existing GetEx backend retained; no
+new flush or guessed map-register handle. MTT 0x180 remains unsupported
+pending its safe extent/termination review.
+
+Candidate build and hardware qualification are distinct. No installation
+or device test is authorized by this commit. Before a live run: establish
+normal completion/retirement and data-visibility basis for the exact
+selected DMA DDI path; verify cold-start device/driver/preflight status,
+review test scope and known signal, preserve rollback and capture evidence.
+Do not infer physical idle from a software counter. Resume and forced
+removal are out of scope. No active hardware commands have been issued.
+Rollback: `7e261c9727d00e0966748f4294685cd72aa369c9`. Existing host CI covers the reused finite gate, not
+its new kernel integration; candidate WDK build pending.

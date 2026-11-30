@@ -1,9 +1,10 @@
 # Hardware-independent recovery checks. No signing, install or device access.
 [CmdletBinding()]
-param([switch]$HostOnly, [switch]$BuildOnly)
+param([switch]$HostOnly, [switch]$BuildOnly, [switch]$Candidate)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ($HostOnly -and $BuildOnly) { throw 'HostOnly and BuildOnly are mutually exclusive.' }
+if ($Candidate -and (-not $BuildOnly -or $HostOnly)) { throw 'Candidate requires BuildOnly.' }
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Push-Location $repo
 try {
@@ -45,11 +46,21 @@ try {
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
     $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
     if (-not $msbuild) { throw 'MSBuild not found' }
-    foreach ($config in @('Debug','Release')) {
-        Write-Host "=== BUILD $config x64 (launch gate closed) ==="
-        & $msbuild (Join-Path $repo 'LecS65AcqDrv.sln') /t:Rebuild /m:2 "/p:Configuration=$config" /p:Platform=x64 /v:minimal
+    $configs = @('Debug','Release')
+    $candidateProperty = '/p:LecRecoveryCandidate=false'
+    $outputRoot = 'x64'
+    $gate = 'launch gate closed'
+    if ($Candidate) {
+        $configs = @('Debug')
+        $candidateProperty = '/p:LecRecoveryCandidate=true'
+        $outputRoot = 'x64\RecoveryCandidate'
+        $gate = 'bounded candidate, shared 100000 admissions; NOT AUTHORIZED FOR INSTALLATION'
+    }
+    foreach ($config in $configs) {
+        Write-Host "=== BUILD $config x64 ($gate) ==="
+        & $msbuild (Join-Path $repo 'LecS65AcqDrv.sln') /t:Rebuild /m:2 "/p:Configuration=$config" /p:Platform=x64 $candidateProperty /v:minimal
         if ($LASTEXITCODE -ne 0) { throw "$config build failed" }
-        $sys = Join-Path $repo "x64\$config\LecS65AcqDrv.sys"
+        $sys = Join-Path $repo "$outputRoot\$config\LecS65AcqDrv.sys"
         if (-not (Test-Path $sys)) { throw "Missing $config SYS" }
         Get-FileHash -Algorithm SHA256 $sys | Format-List
     }

@@ -18,6 +18,9 @@ is approved.
   implementation changes. Freeze the integrated functional paths; defer
   the proposed explicit map/flush replacement pending demonstrated need
   or necessary safety qualification. Launch gate remains closed.
+- First bounded candidate preparation approved; shared existing 100000
+  MAM/MTT ceiling, separate opt-in Debug build, standard GO gate closed.
+  Candidate build/preflight/qualification pending; no installation.
 - Physical regression: pending, separately owner-approved only.
 - Current limitations and exact source-change/test history:
   [prototype-recovery-status.md](prototype-recovery-status.md).

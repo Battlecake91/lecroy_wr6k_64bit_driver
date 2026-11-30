@@ -262,6 +262,7 @@ typedef struct _LECS65_DEVICE_EXTENSION {
     volatile LONG64 DmaGenerationCounter;
     volatile LONG64 DmaActiveGeneration;
     volatile LONG DmaUnknownActive;
+    volatile LONG MamLaunchAdmissions;
     KSPIN_LOCK InterruptControlLock;
     volatile LONG InterruptHardwareUnavailable;
     BOOLEAN InterruptWriteAdmission;

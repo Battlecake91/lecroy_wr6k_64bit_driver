@@ -164,6 +164,7 @@ LecLaunchSelectedDma(
 {
     LECS65_DMA_LAUNCH_CONTEXT launch;
     BOOLEAN committed;
+    KIRQL irql;
 
     if (DevExt == NULL || CompletionControl == NULL ||
         GoRegister == NULL || DmaLaunched == NULL) {
@@ -182,10 +183,19 @@ LecLaunchSelectedDma(
     launch.GoRegister = GoRegister;
     launch.GoValue = GoValue;
 
+    /* Serialize the final GO boundary with admission closure and surprise
+     * invalidation, using the existing INTEN -> ISR lock order. */
+    KeAcquireSpinLock(&DevExt->InterruptControlLock, &irql);
+    if (!DevExt->InterruptWriteAdmission || DevExt->DmaUnknownActive ||
+        LecIsInterruptHardwareUnavailable(DevExt)) {
+        KeReleaseSpinLock(&DevExt->InterruptControlLock, irql);
+        return STATUS_DEVICE_NOT_READY;
+    }
     committed = KeSynchronizeExecution(
         DevExt->InterruptObject,
         LecCommitDmaLaunchSynchronized,
         &launch);
+    KeReleaseSpinLock(&DevExt->InterruptControlLock, irql);
     *DmaLaunched = launch.GoWritten;
 
     return committed ? STATUS_SUCCESS : STATUS_IO_DEVICE_ERROR;
