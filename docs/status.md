@@ -9,9 +9,9 @@ is approved.
 
 - Last host CI: [46330421483](https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/actions/runs/46330421483),
   success at `0ea8e0391ad3f97bb1062c2ebb8efd010c7c452b`.
-- Pinned-WDK build on `09524e4`: Debug PASS (two linker warnings);
-  Release compile PASS, link FAIL (LNK1295). Restored November build
-  properties; corrected Debug/Release rebuild pending.
+- Pinned-WDK build on `f6be21b4582f7bbcd06963db831ac1c95729f56e`:
+  Debug and Release x64 PASS, no reported errors or warnings.
+  Exact hashes recorded in the recovery status. Closed launch gate.
 - Physical regression: pending, separately owner-approved only.
 - Current limitations and exact source-change/test history:
   [prototype-recovery-status.md](prototype-recovery-status.md).

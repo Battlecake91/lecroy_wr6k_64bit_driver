@@ -14,9 +14,8 @@ Exact September installed binary identity, MTT variant bounds and
 DMA data visibility remain open. The experimental branch remains evidence.
 
 Current step: mapping and lifetime source integration staged; focused
-host CI passed on 0ea8e039. Debug kernel build passed on 09524e4;
-Release failed at link due to inherited manifest generation. Retest
-both configurations after restoring the reviewed November linker settings.
+host CI passed on 0ea8e039. Both exact-WDK builds passed without reported
+warnings on f6be21b. Qualification review remains open.
 The default launch gate is closed; do not install.
 
 ## Patch 1: IRP rundown and deferred-work teardown
@@ -196,3 +195,43 @@ at configuration level for both, and DebugInformationFormat=ProgramDatabase
 in Debug. No C/header changes or launch-gate modifications. Retest both
 configurations; results of the corrected build are pending. No signing,
 installation or hardware action.
+
+## Corrected exact-WDK build result (owner output, 2026-11-30)
+
+Source `f6be21b4582f7bbcd06963db831ac1c95729f56e`, WDK 10.0.28000.0, MSBuild
+17.14.60+43b635718. Debug and Release x64 both compiled and linked all
+15 translation units without reported warnings or errors. The manifest
+failure and both previous linker warnings are resolved.
+
+Unsigned SYS SHA-256:
+- Debug: `A5645DFFAE1DDD4217DFC57351C9779621029769EAF06897F6A9EDCC2CB3425B`
+- Release: `FA9FE4FAA60A0220F7FA46B3D0D08B21C618CC3AA09F5197418F7BBEA6BB9459`
+
+The owner output reports OFFLINE BUILDS: PASS (NOT FOR INSTALLATION).
+These are closed-launch-gate binaries, not functional acceptance evidence.
+No hardware run or installation is authorized. The C/header source is
+unchanged from the passing host CI.
+
+### Remaining DMA API qualification
+
+Microsoft's Version 3 DMA Operations Interface and FlushAdapterBuffersEx
+references explicitly distinguish cache invalidation after device-to-memory
+DMA from freeing map registers. The synchronous GetScatterGatherListEx
+reference specifies FreeAdapterObject for release but does not explicitly
+state that this release performs cache invalidation/copyback; the flush
+routine requires a valid previously allocated MapRegisterBase, which the
+GetEx interface does not return separately. Do not guess that parameter,
+assume a free implies flush, or apply the v1/v2 PutScatterGatherList API to
+an Ex mapping. This is an unresolved API contract, not proof of a waveform
+regression. If this cannot be resolved on the existing path, obtain owner
+review of a narrowly scoped reuse of the already existing explicit
+MapTransferEx/FlushAdapterBuffersEx implementation; do not introduce a
+third DMA architecture or silently replace the approved mapping path.
+
+References:
+- https://learn.microsoft.com/en-us/windows-hardware/drivers/kernel/version-3-of-the-dma-operations-interface
+- https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nc-wdm-pflush_adapter_buffers_ex
+- https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nc-wdm-pget_scatter_gather_list_ex
+
+MTT 0x180 evidence, surprise-removal/power coordination and the historical
+installed-binary identity remain unresolved as previously recorded.
