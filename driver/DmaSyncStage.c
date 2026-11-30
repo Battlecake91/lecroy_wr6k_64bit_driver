@@ -60,7 +60,11 @@ LecSgSyncValidateMappedList(
     ULONG slot = 0;
     ULONGLONG total = 0;
 
-    if (Stage->List == NULL || Stage->List->NumberOfElements == 0) {
+    if (Stage->List == NULL || Stage->List->NumberOfElements == 0 ||
+        Stage->ListBytes < FIELD_OFFSET(SCATTER_GATHER_LIST, Elements) ||
+        Stage->List->NumberOfElements >
+            (Stage->ListBytes - FIELD_OFFSET(SCATTER_GATHER_LIST, Elements)) /
+                sizeof(SCATTER_GATHER_ELEMENT)) {
         return STATUS_INVALID_BUFFER_SIZE;
     }
     if (Stage->List->NumberOfElements >= Owner->DescriptorSlotCapacity) {
@@ -171,7 +175,41 @@ LecSgSyncCompleteRelease(_Inout_ PLECS65_SG_SYNC_OWNER Owner)
     KeReleaseSpinLock(&Owner->Lock, irql);
 }
 
-/* All functions below are unreachable from current live PCI paths. */
+/* A successful MapTransferEx must be paired with a flush before freeing.
+ * Called outside Owner->Lock after the token has been detached and release
+ * committed. On failure retain the allocation, MDL and PDO permanently.
+ */
+static NTSTATUS
+LecSgSyncFinishRelease(
+    _Inout_ PLECS65_SG_SYNC_OWNER Owner,
+    _Inout_ PLECS65_SG_SYNC_STAGE Stage)
+{
+    NTSTATUS status = STATUS_SUCCESS;
+    KIRQL irql;
+
+    if (Stage->MappingOwned) {
+        status = Owner->AdapterContext->Adapter->DmaOperations->FlushAdapterBuffersEx(
+            Owner->AdapterContext->Adapter, Stage->MdlChain,
+            Stage->MapRegisterBase, 0, Stage->MappedLength, FALSE);
+        if (!NT_SUCCESS(status)) {
+            InterlockedExchange(&Owner->QuarantineRequested, 1);
+            KeAcquireSpinLock(&Owner->Lock, &irql);
+            Stage->Next = Owner->Mappings;
+            Owner->Mappings = Stage;
+            --Owner->ReleasesInFlight;
+            Owner->State = LecSgSyncOwnerQuarantined;
+            KeReleaseSpinLock(&Owner->Lock, irql);
+            LecDmaQuarantineAdapterContext(Owner->AdapterContext);
+            return status;
+        }
+        Stage->MappingOwned = FALSE;
+    }
+    LecSgSyncFreeStage(Stage);
+    LecSgSyncCompleteRelease(Owner);
+    return STATUS_SUCCESS;
+}
+
+/* The parent controls launch; this owner only maps and retires buffers. */
 VOID
 LecSgSyncOwnerConstruct(_Out_ PLECS65_SG_SYNC_OWNER Owner)
 {
@@ -329,6 +367,8 @@ LecSgSyncMapNoLaunch(
     NTSTATUS status;
     PDMA_ADAPTER adapter;
     PDEVICE_OBJECT device;
+    DMA_TRANSFER_INFO info;
+    SIZE_T allocationBytes;
     KIRQL irql;
 
     if (!Token) return STATUS_INVALID_PARAMETER;
@@ -359,7 +399,10 @@ LecSgSyncMapNoLaunch(
     device = Owner->AdapterContext->PhysicalDeviceObject;
     if (!adapter || !adapter->DmaOperations ||
         !adapter->DmaOperations->InitializeDmaTransferContext ||
-        !adapter->DmaOperations->GetScatterGatherListEx ||
+        !adapter->DmaOperations->GetDmaTransferInfo ||
+        !adapter->DmaOperations->AllocateAdapterChannelEx ||
+        !adapter->DmaOperations->MapTransferEx ||
+        !adapter->DmaOperations->FlushAdapterBuffersEx ||
         !adapter->DmaOperations->FreeAdapterObject || !device) {
         KeReleaseSpinLock(&Owner->Lock, irql);
         return STATUS_NOT_SUPPORTED;
@@ -382,13 +425,34 @@ LecSgSyncMapNoLaunch(
     }
     KeReleaseSpinLock(&Owner->Lock, irql);
 
+    RtlZeroMemory(&info, sizeof(info));
+    info.Version = DMA_TRANSFER_INFO_VERSION1;
+    status = adapter->DmaOperations->GetDmaTransferInfo(
+        adapter, LockedMdlChain, 0, Length, FALSE, &info);
+    if (!NT_SUCCESS(status)) goto FailReservation;
+    if (info.V1.MapRegisterCount == 0 ||
+        info.V1.MapRegisterCount > Owner->AdapterContext->NumberOfMapRegisters ||
+        info.V1.ScatterGatherElementCount == 0 ||
+        info.V1.ScatterGatherListSize <
+            FIELD_OFFSET(SCATTER_GATHER_LIST, Elements) +
+                sizeof(SCATTER_GATHER_ELEMENT)) {
+        status = STATUS_INVALID_BUFFER_SIZE;
+        goto FailReservation;
+    }
+    allocationBytes = sizeof(*stage) + (SIZE_T)info.V1.ScatterGatherListSize;
+    if (allocationBytes < info.V1.ScatterGatherListSize) {
+        status = STATUS_INVALID_BUFFER_SIZE;
+        goto FailReservation;
+    }
     stage = (PLECS65_SG_SYNC_STAGE)ExAllocatePool2(
-        POOL_FLAG_NON_PAGED, sizeof(*stage), LECS65_TAG);
+        POOL_FLAG_NON_PAGED, allocationBytes, LECS65_TAG);
     if (!stage) {
         status = STATUS_INSUFFICIENT_RESOURCES;
         goto FailReservation;
     }
-    RtlZeroMemory(stage, sizeof(*stage));
+    RtlZeroMemory(stage, allocationBytes);
+    stage->List = (PSCATTER_GATHER_LIST)(stage + 1);
+    stage->ListBytes = info.V1.ScatterGatherListSize;
     stage->Parent = Owner;
     stage->MdlChain = LockedMdlChain;
     stage->RequestedLength = Length;
@@ -402,22 +466,40 @@ LecSgSyncMapNoLaunch(
     status = adapter->DmaOperations->InitializeDmaTransferContext(
         adapter, stage->TransferContext);
     if (NT_SUCCESS(status)) {
-        status = adapter->DmaOperations->GetScatterGatherListEx(
-            adapter, device, stage->TransferContext, LockedMdlChain,
-            0, Length, DMA_SYNCHRONOUS_CALLBACK, NULL, NULL, FALSE,
-            NULL, NULL, &stage->List);
+        KeRaiseIrql(DISPATCH_LEVEL, &irql);
+        status = adapter->DmaOperations->AllocateAdapterChannelEx(
+            adapter, device, stage->TransferContext, info.V1.MapRegisterCount,
+            DMA_SYNCHRONOUS_CALLBACK, NULL, NULL, &stage->MapRegisterBase);
+        KeLowerIrql(irql);
     }
     if (!NT_SUCCESS(status)) {
-        /* No queued callback or allocation on synchronous failure. */
+        /* No queued callback or channel on synchronous allocation failure. */
         ObDereferenceObject(device);
         ExFreePoolWithTag(stage, LECS65_TAG);
         goto FailReservation;
     }
 
-    status = LecSgSyncValidateMappedList(Owner, stage);
+    /* A successful channel allocation is owned even if mapping fails. */
+    if (stage->MapRegisterBase == NULL) {
+        status = STATUS_INVALID_DEVICE_STATE;
+    } else {
+        stage->MappedLength = Length;
+        status = adapter->DmaOperations->MapTransferEx(
+            adapter, LockedMdlChain, stage->MapRegisterBase, 0, 0,
+            &stage->MappedLength, FALSE, stage->List, stage->ListBytes,
+            NULL, NULL);
+        if (NT_SUCCESS(status)) {
+            stage->MappingOwned = TRUE;
+            if (stage->MappedLength != Length) {
+                status = STATUS_INVALID_BUFFER_SIZE;
+            } else {
+                status = LecSgSyncValidateMappedList(Owner, stage);
+            }
+        }
+    }
     KeAcquireSpinLock(&Owner->Lock, &irql);
     if (LecSgSyncQuarantineRequested(Owner)) {
-        /* GetEx succeeded: retain even a malformed allocation fail-closed. */
+        /* Channel allocated: retain even a malformed allocation fail-closed. */
         stage->Next = Owner->Mappings;
         Owner->Mappings = stage;
         Owner->State = LecSgSyncOwnerQuarantined;
@@ -437,9 +519,8 @@ LecSgSyncMapNoLaunch(
             return STATUS_DEVICE_BUSY;
         }
         KeReleaseSpinLock(&Owner->Lock, irql);
-        LecSgSyncFreeStage(stage);
-        LecSgSyncCompleteRelease(Owner);
-        return releaseStatus;
+        status = LecSgSyncFinishRelease(Owner, stage);
+        return NT_SUCCESS(status) ? releaseStatus : status;
     }
     stage->Next = Owner->Mappings;
     Owner->Mappings = stage;
@@ -538,9 +619,7 @@ LecSgSyncReleaseQualified(
     *link = stage->Next;
     KeReleaseSpinLock(&Owner->Lock, irql);
 
-    LecSgSyncFreeStage(stage);
-    LecSgSyncCompleteRelease(Owner);
-    return STATUS_SUCCESS;
+    return LecSgSyncFinishRelease(Owner, stage);
 }
 
 NTSTATUS

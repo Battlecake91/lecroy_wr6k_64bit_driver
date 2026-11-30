@@ -628,3 +628,20 @@ approved known-signal physical acceptance; no unrelated dry-test work.
 Signed 66ef99a remains immutable. No new code or hardware action performed
 under generic continuation. No demonstrated cache defect or proof of
 all PCI retirement conditions; no further duplicate DDI research planned.
+
+## Explicit mapping/flush correction (owner approved, 2026-11-30)
+
+Owner approved the narrow correction specified at 26ba28b1. Within the
+existing DmaSyncStage owner, replace GetEx with GetDmaTransferInfo,
+AllocateAdapterChannelEx and MapTransferEx; keep the actual returned map
+register handle and mapped extent with the caller-owned nonpaged SG list.
+Require FlushAdapterBuffersEx on every successful map before release.
+A failed flush retains the stage, PDO, locked pages and adapter, latches
+quarantine, closes admission through the existing parent and propagates
+failure rather than reporting completion. Normal transaction retirement
+now follows successful owner release. No changes to acquisition, FPGA,
+register sequences, IOCTL, descriptor layout or admission ceiling. Update
+existing host mock to exercise the exact DDIs and flush-failure retention.
+Source review and CI pending, no hardware action or installation. Prior
+signed 66ef99a preserved; rollback source 26ba28b1. No claim of independent
+physical PCI drain proof or waveform qualification.

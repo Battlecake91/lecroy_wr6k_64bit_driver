@@ -42,7 +42,11 @@ typedef struct _LECS65_SG_SYNC_STAGE {
     struct _LECS65_SG_SYNC_STAGE* Next;
     PLECS65_SG_SYNC_OWNER Parent;
     PMDL MdlChain;                   /* borrowed and pinned by parent */
-    PSCATTER_GATHER_LIST List;       /* v3 allocation, no device launch */
+    PSCATTER_GATHER_LIST List;       /* trailing caller-owned nonpaged SG buffer */
+    PVOID MapRegisterBase;
+    ULONG ListBytes;
+    ULONG MappedLength;
+    BOOLEAN MappingOwned;
     ULONG RequestedLength;
     ULONGLONG Token;
     BOOLEAN PossibleGo;
@@ -74,7 +78,7 @@ NTSTATUS LecSgSyncOwnerQuarantine(
     _Inout_ PLECS65_SG_SYNC_OWNER Owner,
     _Out_opt_ PBOOLEAN ReleaseAlreadyCommitted);
 
-/* Releases every published mapping because this API can never launch DMA. */
+/* Drains only never-launched mappings; possible GO requires normal completion. */
 NTSTATUS LecSgSyncOwnerDrainNoLaunch(_Inout_ PLECS65_SG_SYNC_OWNER Owner);
 
 /* Requires STOP, no in-flight submission/copy/release, and a drained owner. */

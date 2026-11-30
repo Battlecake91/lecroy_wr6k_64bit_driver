@@ -396,7 +396,7 @@ LecDmaPnpExecuteLegacyTransfer(
     SIZE_T segmentBytes;
     NTSTATUS status;
     NTSTATUS operationStatus;
-    NTSTATUS cleanupStatus;
+    NTSTATUS cleanupStatus = STATUS_SUCCESS;
     LECS65_DMA_TRANSACTION_RESULT txResult = LecDmaTxInvalid;
     BOOLEAN mappingOwned = FALSE;
     KIRQL irql;
@@ -570,12 +570,12 @@ LecDmaPnpExecuteLegacyTransfer(
             LecDmaTxOk &&
         NT_SUCCESS(LecSgSyncObserveCompletion(
             &Stage->SyncOwner, token)) &&
+        NT_SUCCESS(cleanupStatus = LecSgSyncReleaseCompleted(
+            &Stage->SyncOwner, token)) &&
         LecDmaTransactionRetireNormalCompletion(
             transaction, generation, 1) == LecDmaTxOk &&
         LecDmaTransactionReleaseMapping(
-            transaction, generation) == LecDmaTxOk &&
-        NT_SUCCESS(LecSgSyncReleaseCompleted(
-            &Stage->SyncOwner, token))) {
+            transaction, generation) == LecDmaTxOk) {
         mappingOwned = FALSE;
         LecDmaPnpCompleteLegacyTransfer(Stage, TRUE);
         Result->CompletionObserved = TRUE;
@@ -592,8 +592,9 @@ LecDmaPnpExecuteLegacyTransfer(
         (void)LecDmaTransactionQuarantine(transaction, generation);
         (void)LecDmaPnpQuarantineUnknownActive(Stage);
         Result->Quarantined = TRUE;
-        status = NT_SUCCESS(bridge.Outcome.Status) ?
-            STATUS_IO_TIMEOUT : bridge.Outcome.Status;
+        status = !NT_SUCCESS(cleanupStatus) ? cleanupStatus :
+            (NT_SUCCESS(bridge.Outcome.Status) ?
+                STATUS_IO_TIMEOUT : bridge.Outcome.Status);
         goto Exit;
     }
     goto TransactionFailure;

@@ -15,11 +15,12 @@ enum {
     MODE_SUCCESS_WITH_NULL_LIST,
     MODE_BLOCK_GET,
     MODE_BLOCK_FREE,
-    MODE_BLOCK_COMMON_FAILURE
+    MODE_BLOCK_COMMON_FAILURE,
+    MODE_FLUSH_FAILURE
 };
 
 static unsigned passed, failed;
-static volatile LONG initCalls, getCalls, freeCalls;
+static volatile LONG initCalls, getCalls, freeCalls, flushCalls;
 static volatile LONG mainFreeCalls, otherFreeCalls;
 static volatile LONG poolOutstanding, failNextPoolAllocation;
 static volatile LONG badDdiArguments;
@@ -152,32 +153,30 @@ static NTSTATUS fakeInit(PDMA_ADAPTER dmaAdapter, void* context)
     return STATUS_SUCCESS;
 }
 
-static NTSTATUS
-fakeGet(
-    PDMA_ADAPTER dmaAdapter,
-    PDEVICE_OBJECT deviceObject,
-    void* transferContext,
-    PMDL mdl,
-    ULONGLONG offset,
-    ULONG size,
-    ULONG flags,
-    PDRIVER_LIST_CONTROL callback,
-    void* callbackContext,
-    BOOLEAN writeToDevice,
-    void* completion,
-    void* completionContext,
-    PSCATTER_GATHER_LIST* list)
+static NTSTATUS fakeTransferInfo(PDMA_ADAPTER dmaAdapter, PMDL mdl,
+    ULONGLONG offset, ULONG length, BOOLEAN write, PDMA_TRANSFER_INFO info)
 {
     UNREFERENCED_PARAMETER(dmaAdapter);
+    UNREFERENCED_PARAMETER(mdl);
+    if (offset != 0 || length == 0 || write ||
+        info->Version != DMA_TRANSFER_INFO_VERSION1) {
+        InterlockedIncrement(&badDdiArguments);
+    }
+    info->V1.MapRegisterCount = 1;
+    info->V1.ScatterGatherElementCount = 3;
+    info->V1.ScatterGatherListSize = sizeof(sg);
+    return STATUS_SUCCESS;
+}
+
+static NTSTATUS fakeAllocateChannel(PDMA_ADAPTER dmaAdapter,
+    PDEVICE_OBJECT deviceObject, PVOID transferContext, ULONG registers,
+    ULONG flags, PVOID callback, PVOID callbackContext, PVOID* base)
+{
     UNREFERENCED_PARAMETER(deviceObject);
     UNREFERENCED_PARAMETER(transferContext);
-    UNREFERENCED_PARAMETER(mdl);
-    UNREFERENCED_PARAMETER(callbackContext);
-    UNREFERENCED_PARAMETER(completionContext);
     InterlockedIncrement(&getCalls);
-    if (offset != 0 || size == 0 ||
-        flags != DMA_SYNCHRONOUS_CALLBACK || callback != NULL ||
-        writeToDevice != FALSE || completion != NULL || list == NULL) {
+    if (registers != 1 || flags != DMA_SYNCHRONOUS_CALLBACK ||
+        callback || callbackContext || !base) {
         InterlockedIncrement(&badDdiArguments);
     }
     if (mode == MODE_BLOCK_GET) {
@@ -187,12 +186,39 @@ fakeGet(
     if (mode == MODE_GET_RESOURCE_FAILURE) {
         return STATUS_INSUFFICIENT_RESOURCES;
     }
-    if (mode == MODE_SUCCESS_WITH_NULL_LIST) {
-        *list = NULL;
-        return STATUS_SUCCESS;
-    }
-    *list = &sg;
+    *base = dmaAdapter; /* opaque test handle unique to each adapter */
     return STATUS_SUCCESS;
+}
+
+static NTSTATUS fakeMap(PDMA_ADAPTER dmaAdapter, PMDL mdl, PVOID base,
+    ULONGLONG offset, ULONG deviceOffset, PULONG size, BOOLEAN write,
+    PSCATTER_GATHER_LIST list, ULONG listBytes, PVOID completion,
+    PVOID completionContext)
+{
+    UNREFERENCED_PARAMETER(mdl);
+    if (base != dmaAdapter || offset || deviceOffset || !size ||
+        !*size || write || !list || listBytes != sizeof(sg) ||
+        completion || completionContext) {
+        InterlockedIncrement(&badDdiArguments);
+        return STATUS_INVALID_PARAMETER;
+    }
+    if (mode == MODE_SUCCESS_WITH_NULL_LIST) {
+        list->NumberOfElements = 0;
+    } else {
+        memcpy(list, &sg, sizeof(sg));
+    }
+    return STATUS_SUCCESS;
+}
+
+static NTSTATUS fakeFlush(PDMA_ADAPTER dmaAdapter, PMDL mdl, PVOID base,
+    ULONGLONG offset, ULONG size, BOOLEAN write)
+{
+    InterlockedIncrement(&flushCalls);
+    if (base != dmaAdapter || !mdl || offset || !size || write) {
+        InterlockedIncrement(&badDdiArguments);
+        return STATUS_INVALID_PARAMETER;
+    }
+    return mode == MODE_FLUSH_FAILURE ? STATUS_INTERNAL_ERROR : STATUS_SUCCESS;
 }
 
 static VOID fakeFree(PDMA_ADAPTER dmaAdapter, int action)
@@ -266,7 +292,10 @@ static void initOperations(PDMA_OPERATIONS operations)
     operations->AllocateCommonBuffer = fakeAllocateCommon;
     operations->FreeCommonBuffer = fakeFreeCommon;
     operations->InitializeDmaTransferContext = fakeInit;
-    operations->GetScatterGatherListEx = fakeGet;
+    operations->GetDmaTransferInfo = fakeTransferInfo;
+    operations->AllocateAdapterChannelEx = fakeAllocateChannel;
+    operations->MapTransferEx = fakeMap;
+    operations->FlushAdapterBuffersEx = fakeFlush;
     operations->FreeAdapterObject = fakeFree;
 }
 
@@ -319,7 +348,7 @@ static void setup(void)
     commonEntered = CreateEvent(NULL, TRUE, FALSE, NULL);
     allowCommon = CreateEvent(NULL, TRUE, FALSE, NULL);
     passed = failed = 0;
-    initCalls = getCalls = freeCalls = 0;
+    initCalls = getCalls = freeCalls = flushCalls = 0;
     mainFreeCalls = otherFreeCalls = 0;
     poolOutstanding = failNextPoolAllocation = 0;
     badDdiArguments = 0;
@@ -736,7 +765,7 @@ int main(void)
             STATUS_DEVICE_BUSY);
 
     status = LecSgSyncMapNoLaunch(&owner, &mdls[0], 128, &id);
-    check("GetEx uses synchronous no-callback DMA v3",
+    check("explicit synchronous allocation and map use DMA v3",
         NT_SUCCESS(status) && id != 0 && initCalls == 1 &&
         getCalls == 1 && badDdiArguments == 0);
     check("mapped stage holds PDO", device.References == 1);
@@ -835,7 +864,7 @@ int main(void)
     mode = MODE_SUCCESS_WITH_NULL_LIST;
     freesBefore = freeCalls;
     status = LecSgSyncMapNoLaunch(&owner, &mdls[0], 128, &id);
-    check("successful GetEx with NULL list is explicitly freed",
+    check("successful map with empty list is flushed and freed",
         status == STATUS_INVALID_BUFFER_SIZE && id == 0 &&
         freeCalls == freesBefore + 1 && owner.Outstanding == 0 &&
         device.References == 0);
@@ -1775,6 +1804,33 @@ int main(void)
         pnpSnapshot.UnknownActive && !pnpSnapshot.AdmissionOpen &&
         missingIrqStage->SyncOwner.Outstanding == 1 &&
         LecDmaPnpBeginPowerDown(missingIrqStage) != STATUS_SUCCESS);
+
+    /* A successful device completion is not enough if data visibility fails. */
+    {
+        FAKE_DEVICE flushDevice = { 0 };
+        PLECS65_DMA_PNP_STAGE flushStage = NULL;
+        LONG oldFrees = freeCalls;
+        LONG oldFlushes = flushCalls;
+        firstTransferCommit = TRUE;
+        firstTransferCompletion = TRUE;
+        firstTransferStatus = STATUS_SUCCESS;
+        mode = MODE_FLUSH_FAILURE;
+        check("flush-failure owner starts",
+            LecDmaPnpStageCreate(&flushDevice, &flushStage) == STATUS_SUCCESS &&
+            LecDmaPnpStartNoLaunch(flushStage, 0x100000, 4096) == STATUS_SUCCESS);
+        status = LecDmaPnpExecuteLegacyTransfer(
+            flushStage, mdls, LECS65_DMA_MIN_OBSERVED_TRANSFER_BYTES,
+            5, 6, NULL, NULL, fakeFirstTransferExecute, NULL, &prepareResult);
+        LecDmaPnpSnapshot(flushStage, &pnpSnapshot);
+        check("failed flush preserves mapping and failure status",
+            status == STATUS_INTERNAL_ERROR && flushCalls == oldFlushes + 1 &&
+            freeCalls == oldFrees && prepareResult.Quarantined &&
+            !prepareResult.MappingReleased && pnpSnapshot.UnknownActive &&
+            !pnpSnapshot.AdmissionOpen &&
+            flushStage->SyncOwner.Outstanding == 1 &&
+            flushStage->SyncOwner.Mappings != NULL);
+        mode = MODE_NORMAL;
+    }
 
     CloseHandle(getEntered);
     CloseHandle(allowGet);

@@ -47,3 +47,6 @@ candidate remains untested. No new code or package changes.
 Recommended next source change: narrow explicit DMA mapping/flush ownership
 correction only, pending scope approval; no FPGA/control changes. Existing
 signed candidate retained, no further package checks.
+
+Owner approved narrow mapping/flush correction. Implementation staged in
+existing owner, no acquisition/control changes; host CI and WDK build pending.

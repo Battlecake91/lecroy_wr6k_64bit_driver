@@ -28,7 +28,7 @@ LecDmaPutAdapterIfSupported(_In_opt_ PDMA_ADAPTER Adapter)
 
 /*
  * WDM DMA-adapter acquisition and device-visible common buffer.
- * Intentionally not wired to PnP or DMA requests yet.
+ * Shared by the recovery PnP publication and synchronous mapping owner.
  */
 NTSTATUS
 LecDmaCreateAdapterContext(
@@ -76,11 +76,14 @@ LecDmaCreateAdapterContext(
      * never silently fall back to the callback-driven v2 mechanism.
      */
     if (!LecDmaHasOperation(context->Adapter->DmaOperations,
-            RTL_SIZEOF_THROUGH_FIELD(DMA_OPERATIONS, FreeAdapterObject)) ||
+            RTL_SIZEOF_THROUGH_FIELD(DMA_OPERATIONS, FlushAdapterBuffersEx)) ||
         context->Adapter->DmaOperations->PutDmaAdapter == NULL ||
         context->Adapter->DmaOperations->AllocateCommonBuffer == NULL ||
         context->Adapter->DmaOperations->FreeCommonBuffer == NULL ||
-        context->Adapter->DmaOperations->GetScatterGatherListEx == NULL ||
+        context->Adapter->DmaOperations->GetDmaTransferInfo == NULL ||
+        context->Adapter->DmaOperations->AllocateAdapterChannelEx == NULL ||
+        context->Adapter->DmaOperations->MapTransferEx == NULL ||
+        context->Adapter->DmaOperations->FlushAdapterBuffersEx == NULL ||
         context->Adapter->DmaOperations->InitializeDmaTransferContext == NULL ||
         context->Adapter->DmaOperations->FreeAdapterObject == NULL ||
         context->NumberOfMapRegisters == 0) {
