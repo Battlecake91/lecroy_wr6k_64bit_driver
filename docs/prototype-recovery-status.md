@@ -801,3 +801,14 @@ postboot identity check (SYS SHA-256, PnP, service) before the bounded
 XStream functional acceptance. Device binding is not waveform evidence.
 No source or binary changes; no additional hardware transition requested
 beyond the previously authorized Windows restart and limited test.
+
+## Post-restart recovery identity confirmed (owner output, 2026-11-30)
+
+PCI LeCroy S65 reports OK / CM_PROB_NONE; selected oem114.inf version
+0.2026.1130.2; LecS65AcqDrv Running / OK. System32 driver whole-file SHA-256
+874BD24D609EACC9E7EDF611702521ACCAB27EE32E6B7914A3497E638CDAC314 matches
+exactly the signed 54d6433e recovery candidate. Installation identity PASS.
+Proceed with the previously authorized short ordinary XStream acceptance
+only. Device recognition, known-signal correctness, channel controls and
+relay behavior are still unverified; stop on regression. No further
+installation, source changes or optional qualification before this test.
