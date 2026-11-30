@@ -14,7 +14,9 @@ Exact September installed binary identity, MTT variant bounds and
 DMA data visibility remain open. The experimental branch remains evidence.
 
 Current step: mapping and lifetime source integration staged; focused
-host CI passed on 0ea8e039. Exact-WDK Debug/Release build is next.
+host CI passed on 0ea8e039. Debug kernel build passed on 09524e4;
+Release failed at link due to inherited manifest generation. Retest
+both configurations after restoring the reviewed November linker settings.
 The default launch gate is closed; do not install.
 
 ## Patch 1: IRP rundown and deferred-work teardown
@@ -176,3 +178,21 @@ only runner/docs are changed here. Keep all live launch/admission gates
 closed. Remaining qualification blockers: data visibility, historical
 MTT 0x180 and hardware bounds, power/query and surprise-removal rundown,
 and exact September package provenance.
+
+## Exact WDK build checkpoint (owner output, 2026-11-30)
+
+Source `09524e4a3915a89c2ec3f2133b0d5377641978a5`, WDK 10.0.28000.0, MSBuild
+17.14.60+43b635718. All 15 C translation units compiled in both
+configurations. Debug linked successfully, with two LNK4075 warnings
+(incremental linking and Edit and Continue ignored). Unsigned Debug SYS
+SHA-256: `875131FA79BDD6027CC482CECC912AB52B664E6525CD11A340F9CFCDA67BEA92`.
+Release failed at link with LNK1295 (/MANIFEST incompatible with /DRIVER).
+No Release SYS is qualified.
+
+The September project inherited GenerateManifest in Release. Restore
+only the configuration properties already present in the November
+reference project: GenerateManifest=false in Release, LinkIncremental=false
+at configuration level for both, and DebugInformationFormat=ProgramDatabase
+in Debug. No C/header changes or launch-gate modifications. Retest both
+configurations; results of the corrected build are pending. No signing,
+installation or hardware action.
