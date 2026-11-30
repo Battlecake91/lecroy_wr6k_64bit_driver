@@ -1108,3 +1108,15 @@ launch. Owner may authorize the ordinary Windows administrator operation
 through normal UAC and applicable tool permissions. Do not circumvent
 sandbox or approval restrictions. Restoration incomplete; functional gate
 remains closed.
+
+## oem100 rollback: CLI unavailable
+
+Owner reports codex command is not recognized in PowerShell and running
+Codex as administrator did not resolve the problem. CLI availability and
+actual Codex process privileges are not established. No new installation
+result. Proposed owner-executed ordinary elevated PowerShell invocation
+of the same Windows package-selection API, with exact package hashes,
+single matching present device and closed XStream prechecks, followed by
+manual reboot only on API success and postboot identity verification.
+No change to signing, security policy, tool permissions or driver source.
+Functional gate remains closed.
