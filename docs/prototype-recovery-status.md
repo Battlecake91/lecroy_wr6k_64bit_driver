@@ -705,3 +705,26 @@ The explicit map/flush DDI contract is implemented; independent physical
 PCI drain proof is not established by signing, builds or host tests.
 Retain the previous packages. The rejected Batch 37 is not a functional
 fallback. No install or hardware execution authorization in signing approval.
+
+## First bounded physical recovery acceptance (owner approval, 2026-11-30)
+
+Owner explicitly approved installation and a limited real functional test
+of signed 54d6433e package, version 0.2026.1130.2 (exact final hashes above).
+Scope: one normal PnPUtil installation, Windows restart, read-only identity
+and PnP/service verification, then one short ordinary XStream session with
+known signal and basic channel controls. No arbitrary register writes,
+synthetic IOCTL replay, Verifier enablement, gate expansion or forced PnP
+transitions. Start from a fresh boot with XStream closed and no intervening
+acquisition on rejected Batch 37. Verify package hashes, existing test
+signing and Verifier inactivity, expected previous device/package and
+service state; record native PnPUtil result. No automatic retry or rollback.
+After restart confirm selected INF/version, installed SYS hash and device
+status before opening XStream. Record known stimulus amplitude/frequency,
+probe attenuation and displayed waveform/settings; stop on unexpected
+relay cycling, failed recognition, error, corruption or instability. The
+finite admission ceiling is unchanged. Normal matching completion is a
+historically observed compatibility boundary, not independent proof of
+all PCI writes drained. The test is not a production safety qualification.
+Approval is limited to this session and does not authorize further tests
+or package changes. No installation or hardware result has been observed
+at the time of this entry.

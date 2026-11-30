@@ -4,8 +4,9 @@ This branch is the owner-approved September source recovery, not the
 currently installed test driver. Source baseline: `27fcb8c5`.
 PFN descriptor construction removed; WDM mapping/publication, completion,
 interrupt mask and IRP/file lifetime prerequisites integrated in source.
-The default DMA launch gate is closed. No installation or hardware test
-is approved.
+The default DMA launch gate is closed. The separate signed bounded
+candidate 0.2026.1130.2 is owner-approved for one installation and limited
+physical acceptance; no result yet.
 
 - Last host CI: [46333688081](https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/actions/runs/46333688081),
   success at `66ef99a3c2c88d35801d641bec88b2e8418dfa0e`.
@@ -52,4 +53,4 @@ Owner approved narrow mapping/flush correction. Implementation staged in
 existing owner, no acquisition/control changes; host CI 46425705540 PASS
 at dcba1320 (167/167 mapping-owner checks); bounded Debug WDK build PASS
 at 54d6433e. New package signing PASS (0.2026.1130.2); final hashes recorded.
-Physical qualification pending; not installed.
+Physical acceptance approved once, pending installation and result.
