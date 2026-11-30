@@ -101,3 +101,14 @@ Next: integrate the previously selected WDM mapping/publication group,
 replace PFN registration/launch dependencies, review MTT bounds and
 cache visibility, and complete PnP/power and lock-order audit.
 Rollback reference: 55f58f2d4d2383fb334ab884773faa046f392e05.
+
+## Patch 4a: source and offline-test imports
+
+Imported the selected Batch 37 mapping/publication dependency group by
+exact Git blob identity, including DmaExperimentGate as a structural/test
+policy dependency. Imported applicable host C test sources and mocks.
+These sources are not yet listed in the project or connected to runtime;
+no alternate mapping backends imported. Default launch gate stays closed.
+Tests are not yet executed. Next: wire the mapping boundary, remove PFN
+construction, and integrate publication with START/STOP/REMOVE. No live
+or installation authorization.
