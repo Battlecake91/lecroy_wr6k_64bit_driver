@@ -932,3 +932,12 @@ Complete the already intended Windows restart once with XStream closed;
 verify selected INF/version, System32 SYS hash, device and service state.
 Do not repeat the API call or delete packages before postboot evidence.
 No code changes; owner-only functional gate remains closed.
+
+October rollback post-restart identity PASS (owner output): oem108.inf,
+0.2026.1030.2, System32 SYS SHA-256
+2F0F53A707C6B658FF28FAFC4A8904E7EEB5F7B2E9D2BC414A2382A859C68653,
+PCI status OK / CM_PROB_NONE. The on-disk binary matches the archived
+historical package exactly. No further installation required. No functional
+acceptance yet; the known one-MAM-admission limitation remains. Await
+owner's observation of ordinary startup; no extended acquisition test,
+source changes, or new build. Owner-only functional gate stays closed.
