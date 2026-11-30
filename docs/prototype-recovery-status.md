@@ -941,3 +941,16 @@ historical package exactly. No further installation required. No functional
 acceptance yet; the known one-MAM-admission limitation remains. Await
 owner's observation of ordinary startup; no extended acquisition test,
 source changes, or new build. Owner-only functional gate stays closed.
+
+## Restored October package startup FAILED; original x86 comparison
+
+Owner screenshot at 2026-11-30 21:55:36 reports CAAcqDescBuilder::Init,
+FAILED to Initialize Memory! NumSeg: 40, Timebase Descriptor, dump 154,
+with the restored exact oem108.inf package. Same reported failure site and
+segment count as restored oem99.inf, while recovery candidate had 300.
+Neither historical x64 package currently passes startup. This does not
+establish a common root cause or hardware damage. Owner plans to boot the
+original 32-bit system to compare ordinary instrument operation. Recommend
+full shutdown/power-off before switching systems, no firmware or EEPROM
+changes, no further x64 package changes. Compare against known x86 behavior
+and settings. Owner-only functional acceptance freeze remains in force.

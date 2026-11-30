@@ -13,6 +13,7 @@ not established. See prototype-recovery-status.md.
 
 
 October rollback confirmed after Windows restart: oem108.inf 0.2026.1030.2,
-exact historical SYS SHA-256, PCI OK / CM_PROB_NONE. Functional acceptance
-pending, documented one-MAM-admission limit unchanged. September source
+exact historical SYS SHA-256, PCI OK / CM_PROB_NONE. Functional startup FAILED at CAAcqDescBuilder::Init, Timebase Descriptor,
+NumSeg 40 (dump 154); same dialog as September rollback. Owner plans
+original x86 system comparison; hardware damage not established. September source
 freeze remains in force. No further installation or source changes.
