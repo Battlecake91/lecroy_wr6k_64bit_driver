@@ -24,8 +24,9 @@ is approved.
   Exact unsigned SYS hash recorded in recovery status. Requested read-only
   preflight passed; rollback export and SYS identity verified. Unsigned
   candidate INF/SYS staged and hashed. Existing rollback signatures valid;
-  matching signer and all required WDK tools identified. Explicit signing
-  authorization and DMA qualification pending; no installation.
+  matching signer and all required WDK tools identified. Package-only
+  signing approved; signed output and DMA qualification pending.
+  No installation.
 - Physical regression: pending, separately owner-approved only.
 - Current limitations and exact source-change/test history:
   [prototype-recovery-status.md](prototype-recovery-status.md).

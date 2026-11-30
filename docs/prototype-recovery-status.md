@@ -480,3 +480,17 @@ SignTool, Inf2Cat and InfVerif inventory is therefore complete. No package
 bytes changed. Proposed DriverVer 11/30/2026,0.2026.1130.1 and explicit
 private-key use authorization remain pending. Installation and real DMA
 qualification are separate and remain pending.
+
+## Owner signing authorization (2026-11-30)
+
+Owner explicitly approved package-only signing of the existing 66ef99a
+Debug candidate, using the previously verified October Phase2C test
+certificate and DriverVer=11/30/2026,0.2026.1130.1. Use the existing unsigned
+INF/SYS hashes as input identities and a new isolated output directory.
+Reuse the reviewed package workflow's InfVerif /v, SHA256 SYS signing,
+Inf2Cat /os:10_X64, CAT signing, final INF validation, Authenticode and
+catalog-membership verification. No rebuild, certificate/trust changes,
+installation, device restart or hardware access. Preserve the unsigned
+source and rollback export. Signed package output and hashes are pending.
+This approval is not installation or live DMA authorization. The open
+DMA completion/data visibility qualification is unchanged.
