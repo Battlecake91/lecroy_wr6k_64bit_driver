@@ -32,3 +32,9 @@ Local evidence now confirms both package identities and all three hashes;
 PE section differences and historical source-to-binary proof unresolved.
 XStream system log contains descriptor and Data Transfer Failed entries;
 causal ordering/status unresolved, dumps not decoded. Offline diagnosis only.
+
+PE comparison confirms oem99/oem100 executable section differences. MAUI
+log contains October 1 timestamp before first retained NumSeg40 failure
+(dump129); exact failure date/active package require correlation. Multiple
+transfer mismatch reports precede descriptor errors. Current 8 GiB installed
+RAM, no explicit current BCD memory cap; cause unknown. Freeze unchanged.

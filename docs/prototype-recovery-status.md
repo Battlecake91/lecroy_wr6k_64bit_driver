@@ -1025,3 +1025,32 @@ reviewed November kernel qualification docs report approximately 8 GiB
 RAM, not proof of September memory configuration. No RAM/BCD changes,
 new XStream launch, code, build or driver installation. Owner-only gate
 remains closed.
+
+## PE comparison and earlier MAUI failure evidence (2026-11-30)
+
+Owner PowerShell output confirms both PE machines 0x8664, entry RVA 0x1000,
+SizeOfImage 0x15000. A/B .text virtual sizes 48422/48806 and raw sizes
+48640/49152; raw SHA-256 respectively
+6B65817F51E0EBFB525D176ADB0B97E7268C3C95F747D5F7EA490A6E9ED503F9 and
+E4FBA13C18B9340C97325E372F971C63FC10D9A443C7A7B831F47C4104675EEF.
+.rdata, .pdata, INIT, .reloc also differ; .data and .msvcjmc raw hashes
+match. These are distinct executable images, not merely different signatures;
+semantic differences and source-to-binary mapping remain unproven.
+MAUI system log contains an October 1 18:01:27.861 local timestamp at
+text-extraction line 68, preceded by ArmBoard previous acquisition not
+stopped and followed by SystemDSO started and NumSeg 40 Timebase Descriptor
+failure/dump129. Exact failure timestamp and active INF not yet known;
+plain text extraction of binary MAUI records is not a date decoder.
+Repeated mismatch reports 650069/610074 with 21504-byte requests precede
+NumSeg 40 failures/dumps132-142; dump154 also follows mismatch reports
+200072/200065 with 21504-byte requests. Dump145/146/148 have transfer
+failure reports before Segment Descriptor failures. These are application
+reported counts, not proven DMA byte counts, status or hardware corruption.
+Some descriptor failures lack preceding transfer errors in retained context.
+Current RAM: two 4 GiB DDR3-1600 DIMMs, 8260684 KiB visible, 4205668 KiB
+free. BCD current entry shows testsigning Yes, no explicit truncatememory
+or removememory. September configuration remains unknown. No causal proof
+of above-4-GiB registration rejection. Next correlate retained dump file
+metadata with historical SetupAPI install sections; no installation, boot
+configuration change, live test or source changes. Owner functional gate
+remains closed.
