@@ -1,0 +1,32 @@
+name: oem100 DMA descriptor layout
+
+on:
+  push:
+    branches:
+      - feature/oem100-ram-dma32
+    paths:
+      - 'driver/DmaLayout.c'
+      - 'driver/DmaLayout.h'
+      - 'tests/dry/test-dma-layout*'
+      - '.github/workflows/oem100-dma-layout.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  layout-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and run portable layout tests
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -g driver/DmaLayout.c tests/dry/test-dma-layout.c -o /tmp/test-dma-layout
+          /tmp/test-dma-layout
+  layout-windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and run MSVC layout tests
+        shell: powershell
+        run: .\tests\dry\test-dma-layout.ps1
