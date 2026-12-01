@@ -25,18 +25,18 @@ hardware tests require separate owner approval.
 | --- | --- |
 | M0 source basis | PASS: branch created at accepted pin, mandatory docs copied before code |
 | M1 architecture | Explicit v3 map/flush selected; hardware completion premise and lifetime integration open |
-| M2 implementation | Standalone descriptor encoder staged; active kernel path unchanged |
-| M3 offline validation | Descriptor-only 17/17 PASS on local GCC with ASan/UBSan and GitHub Linux/MSVC jobs |
+| M2 implementation | Descriptor encoder and explicit v3 adapter/mapping owner staged; active kernel path unchanged |
+| M3 offline validation | 106 distinct host cases PASS: 89 mapping (MSVC), 17 layout (Linux/MSVC); no WDK build |
 | M4 practical 2 GiB | Not authorized or performed |
 | M5 practical 8 GiB | Not authorized or performed |
 
-CI run: https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/actions/runs/46702864956
-Both jobs successful. This is not a WDK kernel driver build or a functional
+CI run: https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/actions/runs/46706002669
+All three jobs successful. This is not a WDK kernel driver build or a functional
 qualification. No new SYS/package exists. No hardware configuration,
 installation, RAM, BCD or hardware action performed.
 
 Current technical decisions, test identities and blockers:
 [RAM/DMA compatibility](oem100-ram-dma-compatibility.md).
-The next integration must preserve the baseline control and event behavior
+The next integration is the minimal file/process/PnP lifetime and physical completion ownership boundary. It must preserve the baseline control and event behavior
 while establishing a defensible physical completion and ownership boundary;
 no automatic release on the shared software pending event.
