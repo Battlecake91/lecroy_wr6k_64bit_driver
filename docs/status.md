@@ -59,5 +59,6 @@ Public test-only pre-release: https://github.com/Battlecake91/lecroy_wr6k_64bit_
 Diagnostic-only increment after M5 FAIL: 0fe524c adds DMA-DIAG messages
 without changing transfer logic. Owner's trace-captures listing contains
 only September files; current kernel evidence unavailable there. Offline
-review runs 46766254700 (WDK), 46766254708 (host/source). No new
+review PASS: 46766254700 (WDK, both modes, zero warnings/errors),
+46766254708 (all five host/source jobs). No new
 package, install or live reproduction authorized.

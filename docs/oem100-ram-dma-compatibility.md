@@ -813,3 +813,17 @@ diagnostic reproduction, ensure a known cold-boot state and working
 private capture before XStream starts; stop at the first new error,
 do not reopen/rebind after possible uncertain DMA. A future candidate
 must be labeled diagnostic-only and independently hash-pinned.
+
+
+Offline validation completed successfully at 0fe524c: run 46766254708,
+all five jobs green, 94/94 mapping, 17/17 layout on Linux and Windows,
+39/39 completion, 2/2 interleavings, 5000/5000 race iterations, four
+source-check groups PASS. WDK run 46766254700 job 143067630764 compiled
+and linked both policy modes, zero errors and zero warnings. Unsigned
+review-only mode 1: 65536 bytes, SHA-256
+DD58063E06833B34DB7B3276526024C5FB6EEBBCA1199F2C0C60AA5C37B5F375.
+Mode 0: 64512 bytes, SHA-256
+3FBD5615F4B8C1ACA89BFF9184A7C12CA03E2B8A264F98F89E756EACB2148F1A.
+These are compile-review hashes, not a retained downloadable package.
+The existing candidate 1 release and installed driver are unchanged.
+No active test or actual DMA failure-stage observation yet.
