@@ -3497,6 +3497,7 @@ LecIoctlAcquireBufferedOneChannel(
     }
 
     if (transfer->DataBytes != requestedBytes) {
+        LecTrace("DMA-DIAG MAM extent mismatch handle=%lu registered=%lu requested=%lu\n", token, transfer->DataBytes, requestedBytes); /* DMA_DIAG */
         status = STATUS_INVALID_BUFFER_SIZE;
         goto Exit;
     }
@@ -3532,6 +3533,7 @@ LecIoctlAcquireBufferedOneChannel(
     if (!NT_SUCCESS(status)) goto Exit;
 
     status = LecDmaPrepareTransfer(DevExt, transfer);
+    if (!NT_SUCCESS(status)) LecTrace("DMA-DIAG MAM prepare failed handle=%lu requested=%lu status=0x%08X\n", token, requestedBytes, status); /* DMA_DIAG */
     if (!NT_SUCCESS(status)) goto Exit;
     mappedSgta = transfer->DescriptorTablePhysical;
 

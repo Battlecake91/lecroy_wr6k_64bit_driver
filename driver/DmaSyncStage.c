@@ -1,5 +1,10 @@
 #include "DmaSyncStage.h"
 #include "DmaLayout.h"
+#if defined(LECS65_SG_HOST_TEST) /* DMA_DIAG */
+static inline void LecDmaDiag(const char* format, ...) { (void)format; } /* DMA_DIAG */
+#else /* DMA_DIAG */
+#define LecDmaDiag LecTrace /* DMA_DIAG */
+#endif /* DMA_DIAG */
 
 #define LECS65_DMA_DESCRIPTOR_SLOTS_PER_PAGE \
     LECS65_DMA_LAYOUT_SLOTS_PER_PAGE
@@ -175,6 +180,7 @@ LecSgSyncFinishRelease(
         status = Owner->AdapterContext->Adapter->DmaOperations->FlushAdapterBuffersEx(
             Owner->AdapterContext->Adapter, Stage->MdlChain,
             Stage->MapRegisterBase, 0, Stage->MappedLength, FALSE);
+        if (!NT_SUCCESS(status) || Stage->RequestedLength >= 0x00300000UL) LecDmaDiag("DMA-DIAG flush id=%I64u bytes=%lu possibleGo=%u status=0x%08X\n", Stage->Token, Stage->MappedLength, (ULONG)Stage->PossibleGo, status); /* DMA_DIAG */
         if (!NT_SUCCESS(status)) {
             InterlockedExchange(&Owner->QuarantineRequested, 1);
             KeAcquireSpinLock(&Owner->Lock, &irql);
@@ -396,6 +402,7 @@ LecSgSyncMapNoLaunch(
     KeReleaseSpinLock(&Owner->Lock, irql);
 
     status = LecSgSyncValidateMdlRange(LockedMdlChain, Length);
+    if (!NT_SUCCESS(status)) LecDmaDiag("DMA-DIAG mdl id=%I64u bytes=%lu status=0x%08X\n", id, Length, status); /* DMA_DIAG */
     if (!NT_SUCCESS(status)) {
         goto FailReservation;
     }
@@ -413,6 +420,7 @@ LecSgSyncMapNoLaunch(
     info.Version = DMA_TRANSFER_INFO_VERSION1;
     status = adapter->DmaOperations->GetDmaTransferInfo(
         adapter, LockedMdlChain, 0, Length, FALSE, &info);
+    if (!NT_SUCCESS(status) || Length >= 0x00300000UL || info.V1.MapRegisterCount > Owner->AdapterContext->NumberOfMapRegisters || info.V1.MapRegisterCount == 0) LecDmaDiag("DMA-DIAG info id=%I64u bytes=%lu required=%lu available=%lu elements=%lu listBytes=%lu status=0x%08X\n", id, Length, info.V1.MapRegisterCount, Owner->AdapterContext->NumberOfMapRegisters, info.V1.ScatterGatherElementCount, info.V1.ScatterGatherListSize, status); /* DMA_DIAG */
     if (!NT_SUCCESS(status)) goto FailReservation;
     /* Use the HAL's allocation requirement, not a CPU page-count proxy. */
     if (info.V1.MapRegisterCount > Owner->AdapterContext->NumberOfMapRegisters) {
@@ -453,12 +461,14 @@ LecSgSyncMapNoLaunch(
     ObReferenceObject(device);
     status = adapter->DmaOperations->InitializeDmaTransferContext(
         adapter, stage->TransferContext);
+    if (!NT_SUCCESS(status)) LecDmaDiag("DMA-DIAG init-context id=%I64u status=0x%08X\n", id, status); /* DMA_DIAG */
     if (NT_SUCCESS(status)) {
         KeRaiseIrql(DISPATCH_LEVEL, &irql);
         status = adapter->DmaOperations->AllocateAdapterChannelEx(
             adapter, device, stage->TransferContext, info.V1.MapRegisterCount,
             DMA_SYNCHRONOUS_CALLBACK, NULL, NULL, &stage->MapRegisterBase);
         KeLowerIrql(irql);
+        if (!NT_SUCCESS(status) || stage->MapRegisterBase == NULL || Length >= 0x00300000UL) LecDmaDiag("DMA-DIAG allocate id=%I64u required=%lu basePresent=%u status=0x%08X\n", id, info.V1.MapRegisterCount, (ULONG)(stage->MapRegisterBase != NULL), status); /* DMA_DIAG */
     }
     if (!NT_SUCCESS(status)) {
         /* No queued callback or channel on synchronous allocation failure. */
@@ -478,6 +488,7 @@ LecSgSyncMapNoLaunch(
             NULL, NULL);
         if (NT_SUCCESS(status)) {
             stage->MappingOwned = TRUE;
+            if (stage->MappedLength != Length || Length >= 0x00300000UL) LecDmaDiag("DMA-DIAG map id=%I64u requested=%lu mapped=%lu elements=%lu status=0x%08X\n", id, Length, stage->MappedLength, stage->List->NumberOfElements, status); /* DMA_DIAG */
             if (stage->MappedLength == 0 || stage->MappedLength > Length) {
                 /* No trustworthy extent for the matching flush. Retain the
                  * mapping, channel and MDL rather than flush an invalid range. */
@@ -488,9 +499,11 @@ LecSgSyncMapNoLaunch(
                 status = STATUS_INVALID_BUFFER_SIZE;
             } else {
                 status = LecSgSyncValidateMappedList(Owner, stage);
+                if (!NT_SUCCESS(status)) LecDmaDiag("DMA-DIAG validate-sg id=%I64u bytes=%lu elements=%lu status=0x%08X\n", id, Length, stage->List->NumberOfElements, status); /* DMA_DIAG */
             }
         }
     }
+    if (!NT_SUCCESS(status)) LecDmaDiag("DMA-DIAG map-stage-failed id=%I64u requested=%lu mapped=%lu owned=%u status=0x%08X\n", id, Length, stage->MappedLength, (ULONG)stage->MappingOwned, status); /* DMA_DIAG */
     KeAcquireSpinLock(&Owner->Lock, &irql);
     if (LecSgSyncQuarantineRequested(Owner)) {
         /* Channel allocated: retain even a malformed allocation fail-closed. */
@@ -523,6 +536,7 @@ LecSgSyncMapNoLaunch(
     return STATUS_SUCCESS;
 
 FailReservation:
+    LecDmaDiag("DMA-DIAG reservation-failed id=%I64u bytes=%lu status=0x%08X\n", id, Length, status); /* DMA_DIAG */
     LecSgSyncOwnerDone(Owner);
     return status;
 }

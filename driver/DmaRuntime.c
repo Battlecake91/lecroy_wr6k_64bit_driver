@@ -155,6 +155,7 @@ LecDmaPrepareTransfer(PLECS65_DEVICE_EXTENSION DevExt, PLECS65_TRANSFER Transfer
     runtime->Transfer = Transfer;
     status = LecSgSyncMapNoLaunch(&runtime->Owner, Transfer->SourceMdlChain,
         Transfer->DataBytes, &runtime->Token);
+    if (!NT_SUCCESS(status) || Transfer->DataBytes >= 0x00300000UL) LecTrace("DMA-DIAG prepare handle=%lu registered=%lu data=%lu generation=%I64u status=0x%08X\n", Transfer->Token, Transfer->TotalBytes, Transfer->DataBytes, runtime->Token, status); /* DMA_DIAG */
     if (!NT_SUCCESS(status)) {
         if (runtime->Owner.State == LecSgSyncOwnerQuarantined ||
             runtime->Owner.Outstanding != 0) {
@@ -178,6 +179,7 @@ LecDmaPrepareTransfer(PLECS65_DEVICE_EXTENSION DevExt, PLECS65_TRANSFER Transfer
         (LECS65_DMA_LAYOUT_ENTRY*)runtime->Adapter->TableVirtual,
         runtime->Adapter->TableLength, (uint64_t)runtime->Adapter->TableLogical.QuadPart,
         runtime->Segments, copied, Transfer->DataBytes, &used);
+    if (result != LecDmaLayoutOk || Transfer->DataBytes >= 0x00300000UL) LecTrace("DMA-DIAG encode generation=%I64u elements=%lu slots=%lu result=%u\n", runtime->Token, copied, (ULONG)used, (ULONG)result); /* DMA_DIAG */
     if (result != LecDmaLayoutOk) {
         status = result == LecDmaLayoutCapacity ?
             STATUS_BUFFER_TOO_SMALL : STATUS_INVALID_BUFFER_SIZE;
@@ -282,6 +284,7 @@ LecDmaFinishTransfer(PLECS65_DEVICE_EXTENSION DevExt,
         return OperationStatus;
     }
     phase = LecDmaCompletionReadPhase(&DevExt->DmaCompletion);
+    if (OperationStatus != STATUS_SUCCESS || Transfer->DataBytes >= 0x00300000UL) LecTrace("DMA-DIAG finish handle=%lu generation=%I64u bytes=%lu phase=%u possibleGo=%u operation=0x%08X\n", Transfer->Token, runtime->Token, Transfer->DataBytes, (ULONG)phase, (ULONG)runtime->PossibleGo, OperationStatus); /* DMA_DIAG */
     if (DevExt->DmaHardwareUnavailable || DevExt->DmaUnknownActive ||
         phase == LecDmaCompletionUnknownActive ||
         phase == LecDmaCompletionQuarantined) {
@@ -310,6 +313,7 @@ LecDmaFinishTransfer(PLECS65_DEVICE_EXTENSION DevExt,
         }
         status = LecSgSyncReleaseNoLaunch(&runtime->Owner, runtime->Token);
     }
+    if (!NT_SUCCESS(status) || Transfer->DataBytes >= 0x00300000UL) LecTrace("DMA-DIAG release generation=%I64u status=0x%08X\n", runtime->Token, status); /* DMA_DIAG */
     if (!NT_SUCCESS(status)) {
         LecDmaRetainRuntime(DevExt, runtime);
         return status;
