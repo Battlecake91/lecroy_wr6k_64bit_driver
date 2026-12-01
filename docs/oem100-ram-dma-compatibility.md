@@ -507,3 +507,31 @@ delete the reference package. Reverify installed version, INF, SYS hash,
 PnP state and normal operation before further work. A fresh rollback
 approval/execution plan is required; this is not an executable live action
 or proof that a software reset safely drains the board.
+
+
+### Frozen unsigned candidate identity
+
+Packaging commit afd38f2bff784cf69e34dc7e497f6b01493a48af; driver
+source unchanged from fff68012523956c06395544dfda9e18b1ec5f205.
+CI run 46752263459 / job 143018304627 SUCCESS: both build policies
+compiled and linked with zero warnings and zero errors. Candidate is
+the 64,512-byte policy-1 SYS. Build log hash equals package SYS hash.
+Artifact 15541934770 (oem100-candidate1-unsigned.zip), 35,019 bytes,
+not expired at verification, expires 2026-12-31 21:45:46 UTC:
+https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/actions/runs/46752263459/artifacts/15541934770
+
+SHA-256:
+- Archive: 46120EE0EBBFD319BE109681F920A8CB52BD47C5258ED7246A9DFD1D4C8DFD09
+- Manifest: CE82952F948FAA9A5C3702D8F95EB4533F7DD24BBF0E3C951AB25B60D7DF7EBB
+- Unsigned SYS: F9B8D1CD69ED96AF677CE32BCA392CFA97A128FD467D29AB147C451ADE751321
+- INF: 112151E12272A4C2ABA9E9CF60930AE9C9277715CD7CFA6F9BA4B9336C017C6C
+
+Artifact digest was read independently from the GitHub Actions artifact
+metadata; per-file hashes are from the CI job log. Archive bytes have not
+been downloaded or independently rehashed here. The local preparation
+script at d3e9aae936a47ff69434261e42a32a13319f7f00 validates the pinned
+manifest and file hashes before using the existing local signing key.
+The local preparation script has not been executed against the actual
+scope; no signed hashes, local baseline verification, installation or
+hardware test yet. Retain the exact downloaded artifact locally rather
+than rebuild after expiration; a fresh build can have a different hash.
