@@ -630,3 +630,36 @@ after controlled hardware quiescence/cold boot and explicit selection
 as documented above. A rollback operation is not performed here.
 M4 result pending; the owner must explicitly accept functional PASS
 before any separate authorization for 8 GiB.
+
+
+### M4 owner functional result (2026-12-01)
+
+The owner reports all eight normal functional regression checks PASS
+for candidate 1 with 2 GiB:
+- XStream starts without an error.
+- Known input signal is displayed correctly.
+- Repeated acquisitions work.
+- Trigger works.
+- Timebase is adjustable.
+- Vertical scale and offset work.
+- Coupling and channel switching work.
+- No unexpected relay switching.
+
+This is an owner-observed functional PASS, not a quantitative waveform
+measurement log or a comprehensive hardware DMA retirement qualification.
+The post-install pnputil transcript, current bound PnP INF/version,
+installed SYS full-file SHA-256 and reboot/load state were not provided.
+Do not infer the installed candidate identity from preparation alone.
+Before changing RAM, obtain passive post-install readback (2 GiB,
+healthy PCI device, candidate version 0.2026.1201.1, installed SYS
+048B76AD012E0E9F4F4410B7FB76BA0ABE5FC618015767210FEA09078D5DA1A6,
+preserved oem100 store and rollback package). Confirm a normal
+boot with the candidate if a reboot was required. If identity differs,
+the functional result cannot qualify candidate 1.
+
+No new source/build/signing change. M5 remains separately gated:
+after identity verification and explicit owner authorization, power
+down normally with acquisition stopped, install 8 GiB with power
+disconnected, boot normally and verify the same signed candidate
+identity before ordinary XStream regression. No new driver, forced
+fault, suspend/resume experiment or automatic recovery action.
