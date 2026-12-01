@@ -60,5 +60,10 @@ Diagnostic-only increment after M5 FAIL: 0fe524c adds DMA-DIAG messages
 without changing transfer logic. Owner's trace-captures listing contains
 only September files; current kernel evidence unavailable there. Offline
 review PASS: 46766254700 (WDK, both modes, zero warnings/errors),
-46766254708 (all five host/source jobs). No new
-package, install or live reproduction authorized.
+46766254708 (all five host/source jobs). Diagnostic-only candidate 2 unsigned pre-release published; local signing,
+installation and separately approved first-error capture pending.
+
+Candidate 2 diagnostic-only: 0.2026.1202.2, source 0fe524c, build
+46771713975, release verification 46771978790. Exact ZIP SHA-256
+5BA9907CF3565809F3FF06BEFC47CFDB0C2721EB20A7E1FD611F716F24CB883A.
+https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/releases/tag/test-oem100-ram-dma32-0.2026.1202.2

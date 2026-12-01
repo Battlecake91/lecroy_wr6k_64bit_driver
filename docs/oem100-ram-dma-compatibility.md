@@ -827,3 +827,44 @@ Mode 0: 64512 bytes, SHA-256
 These are compile-review hashes, not a retained downloadable package.
 The existing candidate 1 release and installed driver are unchanged.
 No active test or actual DMA failure-stage observation yet.
+
+
+### Candidate 2 diagnostic-only package (2026-12-02)
+
+The owner requested proceeding with the diagnostic increment. The
+validated source 0fe524ceab41c5adfa8d1adad05d9528e41acea4 is frozen;
+no additional driver logic changes. Version 0.2026.1202.2, Release x64,
+normal retirement mode 1. Packaging commit f9f236f26aebca2339268db906d460dd91638ef1,
+CI run 46771713975 / job 143086653727 SUCCESS, zero errors and warnings
+in both modes. Actual mode-1 SYS 65536 bytes. Artifact 15552087856,
+35525 bytes, independently retrieved and verified in publication run
+46771978790 / job 143087572964. The original archive is published
+unchanged as a public diagnostic-only pre-release, not Latest.
+Release: https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/releases/tag/test-oem100-ram-dma32-0.2026.1202.2
+Direct download: https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/releases/download/test-oem100-ram-dma32-0.2026.1202.2/oem100-candidate2-unsigned.zip
+
+SHA-256:
+- ZIP: 5BA9907CF3565809F3FF06BEFC47CFDB0C2721EB20A7E1FD611F716F24CB883A
+- Unsigned SYS: 85F6DA55469EA60B5F01419A4D84B459D2DF25F9172B76A04066C6EE83D95963
+- INF: 9953891DCBFCC57694496B9B383D257926D9FFD6AB3FBB40F800956997D0B0F4
+- Manifest: A110BBE527DEAF5A78CF94BAB6D8A1AD3E6205C2498EDB951DF6FE19D6DD258F
+
+Local preparation script scripts/prepare-oem100-candidate2.ps1 at
+f9f236f verifies the pinned manifest, expected 8 GiB configuration,
+current oem115/candidate 1 identity, all three preserved candidate-1
+files and the original oem100 rollback copy and store hashes. It
+creates a separate candidate2-prepared directory and signs copies
+with the existing certificate only, preserving both previous packages.
+No PnP, BCD, trust or hardware operations. Local preparation not yet
+executed; final signed hashes pending.
+
+After separately approved installation from a known cold-boot state,
+require healthy device binding, exact installed candidate-2 hash, and
+a working private DebugView kernel capture before normal XStream start.
+Use the previously known working DebugView CLI kernel capture mode
+(--kernel --no-win32) if available; do not assume an executable path.
+Capture from before XStream startup through the first failing ordinary
+timebase change. Stop at first new failure and preserve the original
+capture locally; share only the relevant diagnostic/status lines.
+No further retries or rebind after uncertain DMA. No installation or
+hardware reproduction performed for this package publication.
