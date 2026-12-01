@@ -29,7 +29,7 @@ hardware tests require separate owner approval; the owner has authorized the bou
 | M2 implementation | Mapped MAM/MTT runtime integrated with physical completion and rundown; normal retirement gate defaults off |
 | M3 offline validation | 94 mapping, 17 layout, 39 completion, 2 interleavings and 5000 race iterations PASS; WDK compile/link PASS at fff6801, both policy modes, 0 warnings / 0 errors |
 | M4 practical 2 GiB | Owner functional PASS (8/8); installation transcript confirms candidate package and on-disk SYS, immediate CIM binding still reported oem100 |
-| M5 practical 8 GiB | Owner explicitly authorized ordinary functional test of existing oem115.inf with 8 GiB; result pending |
+| M5 practical 8 GiB | FAIL: initial signal acquisition works, timebase change followed by repeated 3,334,144-byte MAM transfer failures and communication/arm errors |
 
 CI run: https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/actions/runs/46717396790
 All five host/source jobs successful. WDK compile review at fff6801:
@@ -49,7 +49,9 @@ Candidate 1 preparation PASS on the owner system with 2 GiB installed.
 Frozen source fff6801, CI run 46752263459, version 0.2026.1201.1.
 Signed SYS SHA-256:
 048B76AD012E0E9F4F4410B7FB76BA0ABE5FC618015767210FEA09078D5DA1A6. Owner authorized the ordinary 2 GiB test and reports PASS. The owner has already changed RAM to 8 GiB; passive current identity
-readback PASS. Owner has now explicitly authorized the ordinary 8 GiB functional test; result pending. See canonical DMA
+readback PASS. Owner reports M5 FAIL. Stop active testing, preserve candidate and available
+private traces. First investigate the failing transfer's mapping/launch/retirement
+stage; no speculative register or DMA limit changes. See canonical DMA
 compatibility document for the precise premise and risks.
 
 Public test-only pre-release: https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/releases/tag/test-oem100-ram-dma32-0.2026.1201.1

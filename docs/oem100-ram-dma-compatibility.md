@@ -715,3 +715,68 @@ PASS at 8 GiB would demonstrate practical compatibility in the tested
 configuration, not prove that the HAL actually mapped pages above
 4 GiB, establish universal DMA retirement, or resolve the earlier
 2 GiB loaded-image ambiguity. No functional result yet.
+
+
+### M5 functional FAIL: transfer size/timebase transition (2026-12-01)
+
+Owner reports XStream startup and initially correct known-signal acquisition
+with 8 GiB and oem115, followed by memory errors when changing timebase,
+"Unable to Arm the Board", partial recovery on XStream restart, then
+hardware communication errors. M5 FAIL; do not promote candidate 1.
+Earlier M4 owner PASS and its loaded-image qualification remain unchanged.
+
+Owner-provided XStreamDSO log (private, do not commit raw file) distinguishes
+historical September/November memory initialization and EEPROM errors from
+the current test. Current entries, using the log's own clock:
+- 23:54:35 startup, 23:54:51 DSO started.
+- 23:55:32 through 23:55:36: 79 handle-specific DataTransfer Failed
+  records, each paired with channel/MAM context. Handle 0x73, channel 0,
+  MAM 0: 64 failures; handle 0x7a, channel 0, MAM 1: 15 failures.
+  All request 3334144 bytes (0x32e000, 814 * 4096 bytes), start address 512.
+- 23:55:47: HardwareAccessPCI AAC read-write errors (Last Error 1),
+  acquisition stopped for communication problems, Unable to Arm the Board.
+- 23:56:18-20: unable to start acquisition, Arm board failed, unable to
+  stop within 50 ms; separate acquisition event log records the 50 ms wait
+  timeout at 23:56:20.
+- 23:57:53 startup, 23:58:07 DSO started, communication errors recur at
+  23:58:18-19.
+No new timestamped CAAcqDescBuilder::Init fatal or EEPROM error is present
+in the supplied December 1 test excerpt; owner-reported memory errors are
+not a captured kernel NTSTATUS. The 50 ms application wait is not the
+driver's five-second DMA wait. Do not equate Last Error 1 with a specific
+mapping or hardware cause. Data transfer failure precedes communication
+failure in the application log, not necessarily in the kernel.
+
+Frozen source review at fff6801:
+- Ioctl.c:3500-3536 checks legacy registered extent then invokes
+  LecDmaPrepareTransfer before acquisition setup writes.
+- DmaSyncStage.c:410-438 obtains GetDmaTransferInfo, rejects required map
+  registers above actual adapter capacity or zero/invalid SG metadata;
+  :459-493 allocates synchronously, maps and validates returned length
+  and list. A large request can fail before GO. 814 payload pages is not
+  the HAL register count (offset, MDL layout and mapping matter).
+- Descriptor table 0x33000 / 8 = 26112 slots; 3.18 MiB is below the
+  historical 96 MiB registration and separate 16 MiB MAM size limits.
+  No evidence the descriptor table is exhausted at this size.
+- DmaRuntime.c:139-191 mapping/encoder failures return their status;
+  :275-323 failed or uncertain retirement/flush retains ownership and
+  sets DmaUnknownActive through LecDmaRetainRuntime (:30-40).
+  Driver.c:248 onward closes IOCTL admission in that state; Ioctl.c
+  :3867-3874 returns DEVICE_NOT_READY before recording normal traces.
+  This can explain later unrelated control failures IF quarantine occurred;
+  no trace currently proves it. A simple capacity rejection alone does
+  not imply quarantine. Distinguish both from a real board/IRQ failure.
+
+Next step: preserve any already captured private DebugView or IOCTL trace
+from the failing interval. Do not restart acquisition, clear the trace
+ring, open the device for diagnostic IOCTLs after uncertain ownership,
+or force rebind/reset. If no existing trace survives, plan a focused
+diagnostic-only increment reporting first failure stage/status, request
+and registered length, HAL required/available map registers, allocation
+and MapTransferEx results, returned mapped length/SG summary, normal
+completion/flush outcome and quarantine transition. No raw PFNs or
+proprietary data in public logs. Review offline and obtain new approval
+before installing/reproducing. Preserve original September board command
+sequences and current candidate identity; no guessed capacity limit,
+timeout increase, forced abort, PFN fallback or new architecture.
+No code change or new hardware action performed for this analysis.
