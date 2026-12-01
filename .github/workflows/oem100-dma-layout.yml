@@ -7,6 +7,10 @@ on:
     paths:
       - 'driver/DmaLayout.c'
       - 'driver/DmaLayout.h'
+      - 'driver/DmaAdapterStage.*'
+      - 'driver/DmaSyncStage.*'
+      - 'tests/dry/test-sg-sync*'
+      - 'tests/dry/sg-stage-mock.h'
       - 'tests/dry/test-dma-layout*'
       - '.github/workflows/oem100-dma-layout.yml'
   workflow_dispatch:
@@ -30,3 +34,12 @@ jobs:
       - name: Compile and run MSVC layout tests
         shell: powershell
         run: .\tests\dry\test-dma-layout.ps1
+
+  mapping-windows:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and run v3 mapping ownership tests
+        shell: powershell
+        run: .\tests\dry\test-sg-sync.ps1
