@@ -202,3 +202,102 @@ hardware access, RAM change or installation performed in this review.
 ## Active owner authorization (2026-12-01)
 
 The owner accepts `2f21a53d92ca283c42e322f2fc661c67a986e855` as the best-supported oem100 source baseline despite unresolved cryptographic provenance. Active source branch: `feature/oem100-ram-dma32`. The owner authorizes M1 review and the bounded >4 GiB DMA implementation and offline tests only; all functional preservation, DMA safety and stop criteria remain binding. No installation or hardware test without separate approval. This supersedes older pending source-selection and scope-approval statements, not safety gates. See `docs/oem100-ram-dma-compatibility.md` for current technical decisions.
+
+
+## Accepted baseline and staged M2 encoder (2026-12-01)
+
+The owner accepted source pin 2f21a53d and the bounded implementation.
+Branch feature/oem100-ram-dma32 was created directly at that SHA; the
+five mandatory documents were transferred before any source changes
+(documentation head 8be80148e79b5c96b616c42423ac2d1941c0f74f). The
+GitHub compare confirmed zero driver/include/build changes at that point.
+
+The first implementation increment is the standalone hardware-independent
+DmaLayout encoder, not yet linked or called by the kernel driver.
+Reused the recovery encoder with one source-backed compatibility change:
+September Acquisition.c:116-255 emits a page link in slot 511 only while
+more data remains, and permits the final {0,0} in slot 511. The recovery
+encoder unnecessarily forced the terminator onto another page. Restore
+September termination semantics and keep all mapped address, alignment,
+capacity and exact coverage checks. Never publish a partial failed table.
+The caller must validate mapping ownership and order; this encoder alone
+does not validate physical page mappings or perform DMA.
+
+- Source blob: f3265a59ea6a882c626ee58644fe1a80eab73148.
+- Header blob: 2e4dff129f8856c103e27d290790eb77fa59c85a.
+- Test blob: 942e13752c0b1f57ce306c2dc6c64dca9f19f6e0.
+- Tests: 17/17 PASS on local GCC 14.2 with -Wall -Wextra -Werror
+  -pedantic, AddressSanitizer and UndefinedBehaviorSanitizer. All three
+  tested files were verified against their GitHub blob IDs.
+- GitHub Actions run 46702864956 at 5fe3e66f4c219b007077f24b15f89d5cc7caa4d4:
+  Linux and Windows MSVC jobs both SUCCESS; both job logs independently
+  confirm 17/17 PASS. The Windows job compiles portable C only; no WDK
+  driver build, no real Windows DMA adapter or hardware test.
+- Added cases for a terminal zero in slot 511, continuation when additional
+  data remains, last valid 32-bit dword/table page, synthetic fragmented
+  SG order, excess four bytes, and exact 96 MiB encoding within the
+  historical 0x33000-byte table. This 96 MiB test is descriptor capacity,
+  not proof of HAL map-register capacity or supported hardware launch size.
+
+## M1 completion and integration boundary (2026-12-01)
+
+The current source review confirms an additional concrete obstacle to
+connecting the new per-request mapping lifetime directly to the September
+wait event:
+
+- Baseline Acquisition.c:503-672 reads physical INTST and acknowledges
+  bit 0; the DPC at 674+ consumes the common pending bitmap and signals
+  CurrentTransfer. CFDC2400's existing software pending-dispatch helper
+  can also supply bit 0 to the same DPC. The wait event is therefore not
+  independent physical DMA completion evidence.
+- Baseline MTT and MAM wait and mask cleanup at Ioctl.c:1780-1900 and
+  3600-3696 do not establish an independent hardware-idle predicate.
+  MAM already reads IIMST and ERRS after the wait; MTT does not share
+  that exact postlude. Do not copy MAM register operations into MTT.
+- The existing later evidence document dma-lifetime-and-timeout.md at
+  5fe3c025 (lines 15-74 and 84-104) distinguishes the empirically tested
+  matching physical IRQ/DPC/wait/cleanup normal-compatibility boundary
+  from an independent PCI-idle guarantee. The historical Batch 23
+  transfer did not retain destination data, and Batch 37's counts did
+  not qualify waveforms. The earlier abort/bus-idle audit found no
+  verified board stop/abort protocol.
+- Generic PCI ordering evidence: Linux kernel PCI MSI guide explains
+  that an INTx interrupt alone can arrive ahead of posted DMA data, and
+  a read from the interrupting device provides ordering for preceding
+  writes under the applicable PCI transaction-ordering rules:
+  https://docs.kernel.org/6.4/PCI/msi-howto.html .
+  September already reads INTST at ISR entry. This may support the
+  normal-path ordering argument; it does not establish that WR6k bit 0
+  is terminal for both producers, that no new transactions follow, or
+  that timeout/STOP/REMOVE is safe. Do not add speculative reads/writes.
+- Microsoft confirms that MapTransferEx may return a partial mapping;
+  a successful mapping requires a corresponding FlushAdapterBuffersEx,
+  and early flush while DMA is active can cancel or cause undefined
+  behavior. Synchronous AllocateAdapterChannelEx and
+  FreeAdapterObject(DeallocateObject) are a documented pair. A v3
+  DEVICE_DESCRIPTION uses DmaAddressWidth=32, not Dma32BitAddresses;
+  the returned DMA_ADAPTER.Version is not the operations-table version.
+  AllocateCommonBuffer must run at PASSIVE_LEVEL; its CacheEnabled
+  argument is ignored on x64, so FALSE does not imply uncached memory.
+  Do not assume MaximumLength guarantees map-register capacity.
+- References:
+  https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nc-wdm-pmap_transfer_ex
+  https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nc-wdm-pflush_adapter_buffers_ex
+  https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nc-wdm-pallocate_adapter_channel_ex
+  https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nc-wdm-pfree_adapter_object
+  https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nc-wdm-pallocate_common_buffer
+  https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nf-wdm-iogetdmaadapter
+  https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/ns-wdm-_device_description
+
+Continue offline with the explicit map/flush adapter and mapping-owner
+dependency audit, narrowly separated physical completion ownership and
+resource lifetime, preserving the legacy event ABI and MMIO sequence.
+Before authorizing release of active mappings, resolve the device-specific
+normal-completion premise or present a concrete bounded compatibility
+decision to the owner; never substitute a software event, artificial
+delay, successful flush or IRQ mask for that premise. No import of
+the November acquisition executor or launch budget. Do not treat
+quarantine on every normal transfer as a functional implementation.
+No source change to Acquisition.c, Ioctl.c, Device.c, Driver.c,
+LecS65Drv.h or the driver build project has been made in this increment.
+No full driver candidate or installation is authorized by this record.
