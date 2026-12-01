@@ -351,3 +351,112 @@ lengths, pre-launch flush copyback effects, real map-register capacity,
 and the parent lifetime/lock contract. Do not copy the experimental
 executor or treat successful mock retirement as hardware-idle evidence.
 No new SYS package, installation or hardware test.
+
+## Integrated September path and first kernel compile (2026-12-01)
+
+Implementation commits:
+- 6bcdddc77adac74991b170d0169ebe6c0640189a: actual integration.
+- 2322fa82f6362d6be07e980d49bc3fcdb47a1c0b: IRQ publication and WDK CI.
+- bc9c7ff0f1cadcba6ea84d2398592d345fbd5eaa: Release linker correction and native/source tests.
+- fff68012523956c06395544dfda9e18b1ec5f205: surprise quarantine, final status logging and warning correction.
+
+Concrete defects and changes relative to the accepted September pin:
+- Acquisition.c CFDC2124 no longer derives SGTA or data descriptors from
+  CPU PFNs. It owns the same process registration, data extent (four-byte
+  trailer excluded), MDL chain and dword count. Descriptor allocation and
+  mapping move to the serialized MAM/MTT request. Capacity failures are
+  now detected before acquisition setup rather than during registration.
+- DmaRuntime.c owns one v3 adapter and one 0x33000-byte DMA common table
+  per started device, plus a bounded scratch SG copy and segment array.
+  The existing TransferMutex spans map, encoding, GO, completion and
+  flush/free. Actual returned map-register capacity is respected without
+  splitting the legacy hardware request or imposing a launch budget.
+- Ioctl.c MAM and MTT call prepare before the first acquisition MMIO.
+  Existing GPIO, MAMDAT/PGO/SEQ, SGTA, IIMTC, INTEN, IIMCL, GO values,
+  five-second wait and ordinary MAM IIMST/ERRS postlude remain in the
+  same order. Only IIMCL=1 and the original GO write are moved into
+  an ISR-synchronized callback. No new board register write/read is
+  introduced by the mapped acquisition path. Preserve normal return
+  shape and MTT's registered-extent/LaunchUnits distinction. The final
+  logged NTSTATUS includes DMA flush outcome.
+- The reused DmaCompletion tracker separates physical ISR observation
+  from software pending bits. Publish the physical marker after the
+  original IRQ acknowledgement. DPC consumes the matching marker under
+  the selection lock and signals the existing transfer event. CFDC2400's
+  non-DMA events remain unchanged; software bit 0 alone cannot satisfy
+  the internal mapped DMA wait. This is a deliberate safety change, not
+  a new debug ABI or a software-injected completion test.
+- On possible GO with failed wait, cleanup, matching physical evidence
+  or flush, keep the transfer's pinned MDLs, map-register ownership,
+  PDO reference, common table and runtime allocation. Close further
+  DMA/IOCTL admission. Successful map returning a zero or overreported
+  extent also quarantines without an invalid flush. Valid partial mapping
+  is flushed for its returned extent and rejected before GO.
+- Driver.c/Device.c add remove-lock lifetime and synchronous IOCTL rundown
+  before STOP/REMOVE, disconnect and DPC rundown before freeing, and
+  early quarantine request on surprise notification. Retained DMA
+  resources survive FDO deletion; a latch blocks START before board
+  startup MMIO within the loaded driver image. This is not a verified
+  hardware reset/abort or a guarantee across image unload/reload.
+  No resume requalification is implemented: a device power-down closes
+  admission until a new qualified START. This intentional fail-closed
+  boundary may affect suspend/resume and is not part of the D0 functional
+  test. The process-close semantics and unrelated register/command paths
+  are otherwise retained. Concurrent already-admitted non-DMA accesses,
+  power/PnP behavior and actual HAL IRQL/cache effects remain unqualified.
+  CFDC2190's existing ERRM/INTEN update is serialized with TransferMutex
+  to avoid racing the acquisition-owned bit-0 update; values unchanged.
+
+Offline validation at bc9c7ff:
+- WDK CI run 46716842790: Release x64 compile/link PASS for both
+  normal retirement policy=0 and policy=1. Microsoft WDK NuGet
+  10.0.28000.2526, SDK shared headers 10.0.28000.1721, MSVC 14.44,
+  installed MSBuild SDK 10.0.26100.0. Initial Release build failed at
+  LNK1295 (/MANIFEST with /DRIVER); disable GenerateManifest, as the
+  September Debug configuration already does. Two C4701/C4703 ERRM
+  warnings in bc9c7ff are addressed by explicit pointer initialization
+  at fff6801; verify the new build independently.
+- Host/source CI run 46716842888: mapping 94/94, layout 17/17 on
+  Linux and Windows, completion 39/39, deterministic interleavings
+  2/2 and 5000/5000 race iterations, source checks PASS.
+- Current integration revision fff6801: host/source CI run 46717396790
+  has all five jobs SUCCESS. WDK CI run 46717396846 is the authoritative
+  compile review for that exact revision. Record the final result
+  separately after verifying its logs. No package is published or signed.
+
+### Explicit pre-functional-test decision
+
+The build property LecDmaNormalRetirement defaults to 0; both modes are
+compiled in CI, but default runtime rejects the MAM/MTT mapping before
+acquisition MMIO. No PFN fallback. Mode=1 is a compile-review configuration,
+not an approved or published installation package.
+
+The precise bounded normal-path compatibility premise proposed for owner
+review is: an enabled physical INTST bit 0 observed after synchronized
+GO for the selected generation, existing ISR acknowledgement including
+the device register read, matching DPC/event delivery, exact successful
+wait, successful existing interrupt-mask cleanup and applicable original
+postlude qualify the normal DMA completion for MapTransferEx/FlushAdapterBuffersEx
+retirement. This is supported by September functional history and the
+later bounded WDM-v3 normal-path evidence, not by an independent board
+contract proving producer stop or retirement of every PCI transaction.
+A late physical IRQ cannot carry the software generation. A timeout,
+uncertain cleanup, surprise, mismatch or failed flush is never allowed
+to qualify retirement. No guessed abort or forced fault test.
+
+Before producing the first functional candidate, obtain the owner's
+explicit acceptance of that bounded premise. Preserve the exact oem100
+archive and independently verify the running 2 GiB baseline. Prepare one
+versioned, hash-pinned test package, no install without separate approval.
+First physical regression is normal stable-D0 XStream at 2 GiB, known
+stimulus and ordinary controls, stop at any unexpected relay, waveform,
+DMA, trigger or startup behavior. No suspend/rebind/reset experiment or
+forced DMA fault. Use the same candidate SYS with 8 GiB only after
+the owner's 2 GiB functional PASS and separate 8 GiB approval. Return
+to the exact baseline package if practical regression fails. Mock/compile
+success is not a board-level retirement or 8 GiB compatibility proof.
+
+Open limitations: real HAL map-register capacity and zero-register/NULL
+handle behavior, prelaunch bounce copyback on rejected mapping, exact
+source-to-oem100 binary provenance, normal MAM/MTT device completion
+premise, real PnP/power/concurrent-IOCTL behavior and waveform integrity.
