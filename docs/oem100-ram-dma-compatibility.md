@@ -691,3 +691,27 @@ passive readback. No source, package, signing or configuration changes
 performed by this chat. No further installation required. Confirm
 healthy device state and normal boot, obtain separate approval for
 ordinary 8 GiB functional testing; use the same test checklist.
+
+
+### M5 owner authorization: ordinary 8 GiB functional test
+
+The owner explicitly authorizes normal functional testing with the
+already installed candidate 1, oem115.inf / 0.2026.1201.1, with 8 GiB
+installed. No driver changes. Retain the exact signed SYS SHA-256
+048B76AD012E0E9F4F4410B7FB76BA0ABE5FC618015767210FEA09078D5DA1A6
+and the existing oem100 rollback package. No rebuild, resigning,
+installation, forced device restart, power-state experiment or fault
+injection. Before XStream startup confirm healthy PnP status, running
+driver service and a normal boot after the RAM change. Use the same
+eight ordinary functional checks as M4, with known input signal and
+matching settings, including repeated acquisitions and normal trigger,
+timebase, vertical, coupling and channel controls. Include the
+previously failing ordinary timebase/segmented acquisition configuration
+if already known and normally available; do not guess register values
+or exercise undocumented interfaces. Stop on any abnormal relay
+cycling, startup error, waveform corruption or uncertain DMA completion.
+Record actual observations and any error messages. An owner functional
+PASS at 8 GiB would demonstrate practical compatibility in the tested
+configuration, not prove that the HAL actually mapped pages above
+4 GiB, establish universal DMA retirement, or resolve the earlier
+2 GiB loaded-image ambiguity. No functional result yet.
