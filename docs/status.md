@@ -20,7 +20,7 @@ on 2026-12-01 despite residual source-to-binary uncertainty. Active branch:
 feature/oem100-ram-dma32. Original September reference 27fcb8c5 and the
 restore/experimental branches remain intact. Only the bounded >4 GiB
 DMA correction and offline validation are authorized; installation and
-hardware tests require separate owner approval.
+hardware tests require separate owner approval; the owner has authorized the bounded M4 test described below.
 
 | Milestone | Current status |
 | --- | --- |
@@ -28,7 +28,7 @@ hardware tests require separate owner approval.
 | M1 architecture | Explicit v3 map/flush selected; normal retirement compatibility premise explicitly accepted for candidate 1 |
 | M2 implementation | Mapped MAM/MTT runtime integrated with physical completion and rundown; normal retirement gate defaults off |
 | M3 offline validation | 94 mapping, 17 layout, 39 completion, 2 interleavings and 5000 race iterations PASS; WDK compile/link PASS at fff6801, both policy modes, 0 warnings / 0 errors |
-| M4 practical 2 GiB | Not authorized or performed |
+| M4 practical 2 GiB | Owner authorized installation and ordinary functional regression of signed candidate 1; result pending |
 | M5 practical 8 GiB | Not authorized or performed |
 
 CI run: https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/actions/runs/46717396790
@@ -43,8 +43,7 @@ Current technical decisions, test identities and blockers:
 Candidate 1 preparation PASS on the owner system with 2 GiB installed.
 Frozen source fff6801, CI run 46752263459, version 0.2026.1201.1.
 Signed SYS SHA-256:
-048B76AD012E0E9F4F4410B7FB76BA0ABE5FC618015767210FEA09078D5DA1A6. Installation and
-2 GiB functional test require separate owner approval. See canonical DMA
+048B76AD012E0E9F4F4410B7FB76BA0ABE5FC618015767210FEA09078D5DA1A6. Owner has now authorized installation and the ordinary 2 GiB functional test of this exact signed candidate only. See canonical DMA
 compatibility document for the precise premise and risks.
 
 Public test-only pre-release: https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/releases/tag/test-oem100-ram-dma32-0.2026.1201.1

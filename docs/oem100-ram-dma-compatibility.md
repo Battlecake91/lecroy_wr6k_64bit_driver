@@ -589,3 +589,44 @@ test conditions, current PnP/RAM/hash state, no active XStream acquisition
 and the agreed recovery plan. Do not delete the baseline package.
 Owner acceptance of the bounded normal retirement premise does not
 constitute installation approval or hardware completion proof.
+
+
+### M4 owner authorization and execution boundary
+
+The owner explicitly authorizes installation of the prepared, signed
+candidate 1 (version 0.2026.1201.1) and normal functional testing with
+the existing 2 GiB configuration. Preserve oem100; no RAM change, no
+8 GiB test, no forced fault or unrelated hardware experiment.
+
+Before installation, record a known-signal reference with the existing
+oem100 and matching ordinary XStream settings, then stop acquisition
+and close XStream normally. Recheck all three signed candidate hashes,
+all three rollback hashes, current healthy PCI binding, installed
+reference SYS and published INF, RAM, existing test-signing state and
+inactive Driver Verifier. Do not modify BCD, verifier or certificate
+trust. Do not use the historical build-test-install or build-sign-load
+script: those can delete or restart device packages.
+
+One normal pnputil /add-driver <candidate INF> /install operation is
+authorized, without deleting any package, forced device restart,
+disable/enable or automatic fallback. Normal Windows installation
+may rebind the device. Inspect exit status and binding; stop on
+unexpected selection or failure. A successful command is not proof
+of active image identity. Use a normal cold boot with no ongoing
+acquisition if required, and verify current PnP binding, version,
+installed SYS SHA-256 and retained oem100 before starting the
+functional check. No automatic reboot or start of XStream by script.
+
+Normal stable-D0 checks: XStream startup, known-signal waveform
+amplitude/frequency/shape/time alignment at the same settings as
+the owner's reference, repeated acquisitions, ordinary trigger and
+channel/timebase controls, normal relays. Compare measured reference
+values using identical measurement settings and applicable instrument
+tolerances; do not invent absolute signal values. Stop immediately on
+unexpected relay cycling, errors, abnormal waveform or DMA uncertainty.
+Preserve logs. No repeated restart or rebind after possible uncertain
+DMA ownership. Recovery remains the exact verified oem100 package
+after controlled hardware quiescence/cold boot and explicit selection
+as documented above. A rollback operation is not performed here.
+M4 result pending; the owner must explicitly accept functional PASS
+before any separate authorization for 8 GiB.
