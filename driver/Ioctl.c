@@ -2442,6 +2442,10 @@ LecIoctlCfDc2110(
         const UCHAR* payload = record + 8;
         UCHAR* recordResult = SystemBuffer + outputOffset;
 
+        if (DevExt->DmaUnknownActive || DevExt->DmaHardwareUnavailable) {
+            status = STATUS_DEVICE_NOT_READY;
+            break;
+        }
         if (type == 1 || type == 2) {
             NTSTATUS hwStatus = LecApplyMamConfigRecord(
                 DevExt,

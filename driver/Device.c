@@ -548,8 +548,8 @@ LecS65Pnp(
             devExt->LegacyTimerInitialized = FALSE;
         }
         LecReleaseLegacyEvents(devExt);
-        LecReleaseAllTransfers(devExt);
         LecDmaRuntimeStop(devExt);
+        LecReleaseAllTransfers(devExt);
         LecUnmapBars(devExt);
         return LecForwardLockedIrp(devExt, Irp, FALSE);
 
@@ -565,8 +565,8 @@ LecS65Pnp(
             devExt->LegacyTimerInitialized = FALSE;
         }
         LecReleaseLegacyEvents(devExt);
-        LecReleaseAllTransfers(devExt);
         LecDmaRuntimeStop(devExt);
+        LecReleaseAllTransfers(devExt);
         LecUnmapBars(devExt);
         return LecForwardLockedIrp(devExt, Irp, FALSE);
 
@@ -584,8 +584,8 @@ LecS65Pnp(
             devExt->LegacyTimerInitialized = FALSE;
         }
         LecReleaseLegacyEvents(devExt);
-        LecReleaseAllTransfers(devExt);
         LecDmaRuntimeStop(devExt);
+        LecReleaseAllTransfers(devExt);
         LecUnmapBars(devExt);
 
         IoSkipCurrentIrpStackLocation(Irp);

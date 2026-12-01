@@ -430,17 +430,6 @@ LecInterruptService(
      * synchronous acquisition thread's later cleanup.
      */
     if ((status & 0x01UL) != 0) {
-        ULONGLONG generation = (ULONGLONG)InterlockedCompareExchange64(
-            &devExt->DmaActiveGeneration, 0, 0);
-        if (generation != 0) {
-            if ((status & 0x02UL) != 0) {
-                (void)LecDmaCompletionFinishWait(&devExt->DmaCompletion,
-                    generation, FALSE);
-            } else {
-                (void)LecDmaCompletionObservePhysicalIrq(
-                    &devExt->DmaCompletion, generation);
-            }
-        }
         iimcl = (volatile ULONG*)(
             devExt->Bar[0] + LECS65_BAR0_IIMCL);
         WRITE_REGISTER_ULONG(iimcl, 0UL);
@@ -524,6 +513,21 @@ LecInterruptService(
      * CFDC2180/CFDC218C user events that wake XStream's acquisition control
      * threads before any CFDC2124/CFDC2138 request exists.
      */
+    /* Publish physical evidence only after the existing IRQ acknowledgement.
+     * A software-dispatched DPC cannot consume an early marker. */
+    if ((status & 0x01UL) != 0) {
+        ULONGLONG generation = (ULONGLONG)InterlockedCompareExchange64(
+            &devExt->DmaActiveGeneration, 0, 0);
+        if (generation != 0) {
+            if ((status & 0x02UL) != 0) {
+                (void)LecDmaCompletionFinishWait(&devExt->DmaCompletion,
+                    generation, FALSE);
+            } else {
+                (void)LecDmaCompletionObservePhysicalIrq(
+                    &devExt->DmaCompletion, generation);
+            }
+        }
+    }
     KeInsertQueueDpc(
         &devExt->InterruptDpc,
         NULL,
@@ -571,7 +575,7 @@ LecInterruptDpc(
         (volatile LONG*)&devExt->InterruptPendingShadow,
         0);
 
-    if ((pending & 0x01UL) != 0) {
+    {
         PLECS65_TRANSFER transfer;
         KeAcquireSpinLockAtDpcLevel(&devExt->DmaCompletionLock);
         transfer = (PLECS65_TRANSFER)devExt->CurrentTransfer;
