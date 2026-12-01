@@ -549,3 +549,43 @@ Direct download: https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/releas
 Local compilation is possible, but any locally rebuilt SYS is a different
 binary identity until independently hashed and recorded. Prefer the frozen
 artifact for candidate 1, with local signing and baseline verification only.
+
+
+### Local preparation PASS (owner console evidence)
+
+The owner supplied the complete successful preparation transcript. ZIP
+SHA-256 PASS, 2147483648 bytes installed RAM, exactly one healthy LeCroy
+PCI binding to oem100.inf / 0.2026.930.54, installed SYS and published INF
+hash checks PASS, Driver Store and private archive checks PASS. The
+script copied and checked all three rollback files before signing.
+The result explicitly records installation_performed=false.
+
+Candidate 1, source fff68012523956c06395544dfda9e18b1ec5f205,
+CI run 46752263459 attempt 1, version 0.2026.1201.1, manifest SHA-256
+CE82952F948FAA9A5C3702D8F95EB4533F7DD24BBF0E3C951AB25B60D7DF7EBB.
+Existing signer CN=LecS65 x64 Test, thumbprint
+DBB8F215BE00ACA1D6F7D258773DBE8748387D90. Inf2Cat reports zero
+errors/warnings. SignTool /pa verification of SYS and CAT and catalog
+membership of SYS and INF all succeeded. Signatures are not timestamped;
+certificate expires September 25, 2027. This is local test signing,
+not WHQL or kernel-load qualification.
+
+Final signed package SHA-256 (full file hashes from preparation JSON,
+not Authenticode content hashes):
+- SYS: 048B76AD012E0E9F4F4410B7FB76BA0ABE5FC618015767210FEA09078D5DA1A6
+- INF: 112151E12272A4C2ABA9E9CF60930AE9C9277715CD7CFA6F9BA4B9336C017C6C
+- CAT: 53226B08025DBA7C2DF1239143153A80C413723382BA08954EDA828FDDEC2C62
+
+Local directory: %USERPROFILE%/Lecroy-candidate1-prepared, with
+candidate1-signed, rollback-oem100 and preparation-result.json.
+Preserve these exact files. Do not rebuild or resign between the
+2 GiB and subsequent separately authorized 8 GiB test.
+The public release remains unsigned. The signed local package and
+reference archive are not published.
+
+Preparation is complete; installation and functional testing remain
+NOT AUTHORIZED. Before installation, confirm the normal stable-D0
+test conditions, current PnP/RAM/hash state, no active XStream acquisition
+and the agreed recovery plan. Do not delete the baseline package.
+Owner acceptance of the bounded normal retirement premise does not
+constitute installation approval or hardware completion proof.

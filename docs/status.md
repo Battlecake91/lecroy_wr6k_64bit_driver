@@ -7,8 +7,9 @@ works as before. This is a practical functional PASS, not a feature-by-feature
 test matrix or DMA safety qualification. Preserve this configuration and
 the exact archived package. Version 0.2026.930.54, historical SYS SHA-256:
 4EB0BA4165F38D7FB9C539A2A0ACA060647D47BBBF3293DA99A7CFB5F583B687.
-The archived hashes were previously verified; independent installed-image
-hash and PnP verification remain pending. A controlled same-oem100 2-vs-8 GiB
+Local candidate preparation PASS confirms the installed SYS and published
+INF hashes, healthy PnP binding, Driver Store and archived package hashes.
+This verifies on-disk identity, not a memory image of the loaded driver. A controlled same-oem100 2-vs-8 GiB
 comparison is not documented. The historical CPU-PFN rejection above 4 GiB
 is a strong source-backed explanation, not a demonstrated latest allocation.
 
@@ -34,14 +35,15 @@ CI run: https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/actions/runs/46
 All five host/source jobs successful. WDK compile review at fff6801:
 https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/actions/runs/46717396846
 Both policy modes compiled and linked at fff6801, 0 warnings and 0 errors.
-Candidate 1 unsigned pre-release published (test-only); no signed package, installation,
-RAM, BCD or hardware action.
+Candidate 1 unsigned pre-release published (test-only). Local signing and
+rollback preparation PASS; no candidate installation or hardware test.
 
 Current technical decisions, test identities and blockers:
 [RAM/DMA compatibility](oem100-ram-dma-compatibility.md).
-Candidate 1 preparation authorized; source frozen at fff6801, unsigned CI
-artifact verified from successful run 46752263459; local existing-certificate
-preparation and baseline readback pending. Installation and
+Candidate 1 preparation PASS on the owner system with 2 GiB installed.
+Frozen source fff6801, CI run 46752263459, version 0.2026.1201.1.
+Signed SYS SHA-256:
+048B76AD012E0E9F4F4410B7FB76BA0ABE5FC618015767210FEA09078D5DA1A6. Installation and
 2 GiB functional test require separate owner approval. See canonical DMA
 compatibility document for the precise premise and risks.
 
