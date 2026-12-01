@@ -2,6 +2,13 @@
 
 #include <ntddk.h>
 #include <stdint.h>
+#include "DmaCompletion.h"
+
+#ifndef LECS65_ENABLE_OEM100_NORMAL_RETIREMENT
+#define LECS65_ENABLE_OEM100_NORMAL_RETIREMENT 0
+#endif
+
+struct _LECS65_DMA_RUNTIME;
 
 #define LECS65_TAG '56SL'
 
@@ -201,8 +208,7 @@ typedef struct _LECS65_TRANSFER {
     ULONG TotalBytes;
     ULONG DataBytes;
     PMDL SourceMdlChain;
-    PVOID DescriptorBuffer;
-    PMDL DescriptorMdl;
+    BOOLEAN DmaUnsafeToFree;
     ULONG DescriptorTablePhysical;
     ULONG TotalDwords;
     KEVENT CompletionEvent;
@@ -241,6 +247,17 @@ typedef struct _LECS65_DEVICE_EXTENSION {
     LIST_ENTRY TransferList;
     ULONG NextTransferToken;
     volatile PLECS65_TRANSFER CurrentTransfer;
+    struct _LECS65_DMA_RUNTIME* DmaRuntime;
+    LECS65_DMA_COMPLETION_TRACKER DmaCompletion;
+    KSPIN_LOCK DmaCompletionLock;
+    volatile LONG64 DmaActiveGeneration;
+    volatile LONG DmaUnknownActive;
+    volatile LONG DmaHardwareUnavailable;
+    IO_REMOVE_LOCK RemoveLock;
+    EX_RUNDOWN_REF IoRundown;
+    KMUTEX IoLifecycleMutex;
+    volatile LONG IoAdmissionOpen;
+    BOOLEAN IoRundownClosed;
 
     PKINTERRUPT InterruptObject;
     ULONG InterruptVector;
@@ -367,3 +384,19 @@ PLECS65_TRANSFER LecFindTransferOwned(
     _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
     _In_ ULONG Token,
     _In_ HANDLE OwnerProcessId);
+
+/* Scoped DMA runtime; prepare/launch/finish require TransferMutex. */
+NTSTATUS LecDmaRuntimeStart(PLECS65_DEVICE_EXTENSION DevExt);
+VOID LecDmaRuntimeStop(PLECS65_DEVICE_EXTENSION DevExt);
+NTSTATUS LecDmaPrepareTransfer(PLECS65_DEVICE_EXTENSION DevExt, PLECS65_TRANSFER Transfer);
+NTSTATUS LecDmaSelectTransfer(PLECS65_DEVICE_EXTENSION DevExt, PLECS65_TRANSFER Transfer);
+VOID LecDmaDeselectTransfer(PLECS65_DEVICE_EXTENSION DevExt, PLECS65_TRANSFER Transfer);
+NTSTATUS LecDmaLaunchTransfer(PLECS65_DEVICE_EXTENSION DevExt,
+    volatile ULONG* CompletionControl, volatile ULONG* GoRegister, ULONG GoValue);
+NTSTATUS LecDmaFinishTransfer(PLECS65_DEVICE_EXTENSION DevExt,
+    PLECS65_TRANSFER Transfer, NTSTATUS OperationStatus);
+NTSTATUS LecForwardLockedIrp(PLECS65_DEVICE_EXTENSION DevExt, PIRP Irp, BOOLEAN IsPowerIrp);
+BOOLEAN LecEnterIoctl(PLECS65_DEVICE_EXTENSION DevExt);
+VOID LecLeaveIoctl(PLECS65_DEVICE_EXTENSION DevExt);
+VOID LecCloseIoAdmission(PLECS65_DEVICE_EXTENSION DevExt);
+VOID LecOpenIoAdmission(PLECS65_DEVICE_EXTENSION DevExt);

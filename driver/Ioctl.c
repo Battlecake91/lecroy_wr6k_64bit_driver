@@ -1821,6 +1821,9 @@ LecExecuteLegacyMttTransferLocked(
     status = LecResolveRegister(DevExt, 1, 0x084, &mttrgo);
     if (!NT_SUCCESS(status)) return status;
 
+    status = LecDmaPrepareTransfer(DevExt, Transfer);
+    if (!NT_SUCCESS(status)) return status;
+
     WRITE_REGISTER_ULONG(
         sgta,
         Transfer->DescriptorTablePhysical);
@@ -1833,9 +1836,8 @@ LecExecuteLegacyMttTransferLocked(
         (volatile LONG*)&DevExt->InterruptPendingShadow,
         ~1L);
 
-    (VOID)InterlockedExchangePointer(
-        (PVOID volatile*)&DevExt->CurrentTransfer,
-        Transfer);
+    status = LecDmaSelectTransfer(DevExt, Transfer);
+    if (!NT_SUCCESS(status)) goto Cleanup;
     transferSelected = TRUE;
 
     currentMask = (ULONG)InterlockedCompareExchange(
@@ -1851,8 +1853,8 @@ LecExecuteLegacyMttTransferLocked(
     }
     transferInterruptEnabled = TRUE;
 
-    WRITE_REGISTER_ULONG(iimcl, 1UL);
-    WRITE_REGISTER_ULONG(mttrgo, (ULONG)LaunchUnits);
+    status = LecDmaLaunchTransfer(DevExt, iimcl, mttrgo, (ULONG)LaunchUnits);
+    if (!NT_SUCCESS(status)) goto Cleanup;
 
     timeout.QuadPart = -50000000LL;
     status = KeWaitForSingleObject(
@@ -1867,7 +1869,9 @@ LecExecuteLegacyMttTransferLocked(
     }
 
 Cleanup:
-    if (transferInterruptEnabled) {
+    if (DevExt->DmaHardwareUnavailable) {
+        status = STATUS_DEVICE_NOT_READY;
+    } else if (transferInterruptEnabled) {
         cleanupMask = (ULONG)InterlockedCompareExchange(
             (volatile LONG*)&DevExt->InterruptEnableShadow,
             0,
@@ -1884,9 +1888,7 @@ Cleanup:
     }
 
     if (transferSelected) {
-        (VOID)InterlockedExchangePointer(
-            (PVOID volatile*)&DevExt->CurrentTransfer,
-            NULL);
+        LecDmaDeselectTransfer(DevExt, Transfer);
     }
 
     LecTrace(
@@ -1898,7 +1900,7 @@ Cleanup:
         (ULONG)LaunchUnits,
         status);
 
-    return status;
+    return LecDmaFinishTransfer(DevExt, Transfer, status);
 }
 
 static
@@ -2976,6 +2978,10 @@ LecIoctlCfDc2110(
                             DevExt,
                             transfer,
                             launchUnits);
+                        if (DevExt->DmaUnknownActive) {
+                            status = NT_SUCCESS(hwStatus) ? STATUS_IO_DEVICE_ERROR : hwStatus;
+                            break;
+                        }
 
                         protocolStatus =
                             NT_SUCCESS(hwStatus) ? 0 : 8;
@@ -3492,10 +3498,8 @@ LecIoctlAcquireBufferedOneChannel(
     }
 
     /*
-     * CFDC2124 builds the board descriptor chain before publishing the token.
-     * The x64 builder rejects every source or table physical address above
-     * 4 GiB, so a registered transfer reaching this point is representable by
-     * the board's legacy 32-bit descriptor ABI.
+     * CFDC2124 pins the registered extent. Build its device-logical table
+     * before the first MAM setup write; never program CPU PFNs.
      */
     status = LecResolveRegister(DevExt, 1, 0x0C4, &gpioData);
     if (!NT_SUCCESS(status)) goto Exit;
@@ -3516,6 +3520,9 @@ LecIoctlAcquireBufferedOneChannel(
     status = LecResolveRegister(DevExt, 0, 0x04C, &iimst);
     if (!NT_SUCCESS(status)) goto Exit;
     status = LecResolveRegister(DevExt, 0, 0x004, &errs);
+    if (!NT_SUCCESS(status)) goto Exit;
+
+    status = LecDmaPrepareTransfer(DevExt, transfer);
     if (!NT_SUCCESS(status)) goto Exit;
 
     /* FUN_000120DC clears GPIODAT bit 16 before acquisition setup. */
@@ -3583,7 +3590,7 @@ LecIoctlAcquireBufferedOneChannel(
     launchCount = requestedBytes / blockBytes;
     if (launchCount == 0) {
         status = STATUS_INVALID_PARAMETER;
-        goto Exit;
+        goto CleanupTransfer;
     }
 
     /*
@@ -3602,9 +3609,8 @@ LecIoctlAcquireBufferedOneChannel(
         (volatile LONG*)&DevExt->InterruptPendingShadow,
         ~1L);
 
-    (VOID)InterlockedExchangePointer(
-        (PVOID volatile*)&DevExt->CurrentTransfer,
-        transfer);
+    status = LecDmaSelectTransfer(DevExt, transfer);
+    if (!NT_SUCCESS(status)) goto CleanupTransfer;
     transferSelected = TRUE;
 
     currentMask = (ULONG)InterlockedCompareExchange(
@@ -3620,8 +3626,8 @@ LecIoctlAcquireBufferedOneChannel(
     }
     transferInterruptEnabled = TRUE;
 
-    WRITE_REGISTER_ULONG(iimcl, 1UL);
-    WRITE_REGISTER_ULONG(mamRgo, launchCount);
+    status = LecDmaLaunchTransfer(DevExt, iimcl, mamRgo, launchCount);
+    if (!NT_SUCCESS(status)) goto CleanupTransfer;
 
     timeout.QuadPart = -50000000LL;
     status = KeWaitForSingleObject(
@@ -3636,7 +3642,9 @@ LecIoctlAcquireBufferedOneChannel(
     }
 
 CleanupTransfer:
-    if (transferInterruptEnabled) {
+    if (DevExt->DmaHardwareUnavailable) {
+        status = STATUS_DEVICE_NOT_READY;
+    } else if (transferInterruptEnabled) {
         cleanupMask = (ULONG)InterlockedCompareExchange(
             (volatile LONG*)&DevExt->InterruptEnableShadow,
             0,
@@ -3653,20 +3661,22 @@ CleanupTransfer:
     }
 
     if (transferSelected) {
-        (VOID)InterlockedExchangePointer(
-            (PVOID volatile*)&DevExt->CurrentTransfer,
-            NULL);
+        LecDmaDeselectTransfer(DevExt, transfer);
     }
 
     /*
      * FUN_00012D6A performs this IIM status cleanup after the synchronous
      * transfer and then reads ERRS.
      */
-    iimStatus = READ_REGISTER_ULONG(iimst);
-    if ((iimStatus & 0x01UL) != 0) {
-        WRITE_REGISTER_ULONG(iimcl, 0UL);
+    if (!DevExt->DmaHardwareUnavailable) {
+        iimStatus = READ_REGISTER_ULONG(iimst);
+        if ((iimStatus & 0x01UL) != 0) {
+            WRITE_REGISTER_ULONG(iimcl, 0UL);
+        }
+        (VOID)READ_REGISTER_ULONG(errs);
+    } else {
+        status = STATUS_DEVICE_NOT_READY;
     }
-    (VOID)READ_REGISTER_ULONG(errs);
 
     /*
      * Once legacy validation reaches FUN_00012D6A, the handler reports the
@@ -3687,6 +3697,7 @@ CleanupTransfer:
         launchCount,
         status);
 
+    status = LecDmaFinishTransfer(DevExt, transfer, status);
 Exit:
     KeReleaseMutex(&DevExt->TransferMutex, FALSE);
     return status;
@@ -3836,6 +3847,22 @@ LecS65DeviceControl(
     ULONG outputPreviewLength = 0;
     PVOID type3InputBuffer =
         stack->Parameters.DeviceIoControl.Type3InputBuffer;
+
+    status = IoAcquireRemoveLock(&devExt->RemoveLock, Irp);
+    if (!NT_SUCCESS(status)) {
+        Irp->IoStatus.Status = status;
+        Irp->IoStatus.Information = 0;
+        IoCompleteRequest(Irp, IO_NO_INCREMENT);
+        return status;
+    }
+    if (!LecEnterIoctl(devExt)) {
+        IoReleaseRemoveLock(&devExt->RemoveLock, Irp);
+        Irp->IoStatus.Status = STATUS_DEVICE_NOT_READY;
+        Irp->IoStatus.Information = 0;
+        IoCompleteRequest(Irp, IO_NO_INCREMENT);
+        return STATUS_DEVICE_NOT_READY;
+    }
+    status = STATUS_INVALID_DEVICE_REQUEST;
 
     RtlZeroMemory(inputPreview, sizeof(inputPreview));
     RtlZeroMemory(outputPreview, sizeof(outputPreview));
@@ -4654,6 +4681,8 @@ LecS65DeviceControl(
 
     Irp->IoStatus.Status = status;
     Irp->IoStatus.Information = information;
+    LecLeaveIoctl(devExt);
+    IoReleaseRemoveLock(&devExt->RemoveLock, Irp);
     IoCompleteRequest(Irp, IO_NO_INCREMENT);
     return status;
 }

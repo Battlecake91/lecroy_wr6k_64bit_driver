@@ -41,6 +41,10 @@
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
 
   <PropertyGroup>
+    <LecWdkKmInclude Condition="'$(LecWdkKmInclude)'==''">C:\Program Files (x86)\Windows Kits\10\Include\10.0.28000.0\km</LecWdkKmInclude>
+    <LecWdkSharedInclude Condition="'$(LecWdkSharedInclude)'==''">C:\Program Files (x86)\Windows Kits\10\Include\10.0.28000.0\shared</LecWdkSharedInclude>
+    <LecWdkKmLib Condition="'$(LecWdkKmLib)'==''">C:\Program Files (x86)\Windows Kits\10\Lib\10.0.28000.0\km\x64</LecWdkKmLib>
+    <LecDmaNormalRetirement Condition="'$(LecDmaNormalRetirement)'==''">0</LecDmaNormalRetirement>
     <TargetName>LecS65AcqDrv</TargetName>
     <TargetExt>.sys</TargetExt>
     <OutDir>$(SolutionDir)x64\$(Configuration)\</OutDir>
@@ -57,19 +61,19 @@
       <BufferSecurityCheck>false</BufferSecurityCheck>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <AdditionalIncludeDirectories>
-        C:\Program Files (x86)\Windows Kits\10\Include\10.0.28000.0\km;
-        C:\Program Files (x86)\Windows Kits\10\Include\10.0.28000.0\shared;
+        $(LecWdkKmInclude);
+        $(LecWdkSharedInclude);
         %(AdditionalIncludeDirectories)
       </AdditionalIncludeDirectories>
       <PreprocessorDefinitions>
-        _AMD64_;AMD64;_WIN64;WIN64;
+        _AMD64_;AMD64;_WIN64;WIN64;LECS65_ENABLE_OEM100_NORMAL_RETIREMENT=$(LecDmaNormalRetirement);
         %(PreprocessorDefinitions)
       </PreprocessorDefinitions>
     </ClCompile>
 
     <Link>
       <AdditionalLibraryDirectories>
-        C:\Program Files (x86)\Windows Kits\10\Lib\10.0.28000.0\km\x64;
+        $(LecWdkKmLib);
         %(AdditionalLibraryDirectories)
       </AdditionalLibraryDirectories>
       <AdditionalDependencies>
@@ -108,6 +112,15 @@
     <ClCompile Include="Device.c" />
     <ClCompile Include="Pci.c" />
     <ClCompile Include="Acquisition.c" />
+    <ClCompile Include="DmaLayout.c" />
+    <ClCompile Include="DmaAdapterStage.c" />
+    <ClCompile Include="DmaSyncStage.c" />
+    <ClCompile Include="DmaCompletion.c" />
+    <ClCompile Include="DmaRuntime.c" />
+    <ClInclude Include="DmaLayout.h" />
+    <ClInclude Include="DmaAdapterStage.h" />
+    <ClInclude Include="DmaSyncStage.h" />
+    <ClInclude Include="DmaCompletion.h" />
     <ClCompile Include="Ioctl.c" />
     <None Include="LecS65AcqDrv.inf" />
   </ItemGroup>

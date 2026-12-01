@@ -478,7 +478,13 @@ LecSgSyncMapNoLaunch(
             NULL, NULL);
         if (NT_SUCCESS(status)) {
             stage->MappingOwned = TRUE;
-            if (stage->MappedLength != Length) {
+            if (stage->MappedLength == 0 || stage->MappedLength > Length) {
+                /* No trustworthy extent for the matching flush. Retain the
+                 * mapping, channel and MDL rather than flush an invalid range. */
+                InterlockedExchange(&Owner->QuarantineRequested, 1);
+                LecDmaQuarantineAdapterContext(Owner->AdapterContext);
+                status = STATUS_INVALID_BUFFER_SIZE;
+            } else if (stage->MappedLength != Length) {
                 status = STATUS_INVALID_BUFFER_SIZE;
             } else {
                 status = LecSgSyncValidateMappedList(Owner, stage);

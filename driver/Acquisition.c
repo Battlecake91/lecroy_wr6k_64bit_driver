@@ -35,14 +35,10 @@ LecFreeTransfer(
     _In_ PLECS65_TRANSFER Transfer
     )
 {
-    if (Transfer->DescriptorMdl != NULL) {
-        IoFreeMdl(Transfer->DescriptorMdl);
-        Transfer->DescriptorMdl = NULL;
-    }
-
-    if (Transfer->DescriptorBuffer != NULL) {
-        ExFreePoolWithTag(Transfer->DescriptorBuffer, LECS65_TAG);
-        Transfer->DescriptorBuffer = NULL;
+    if (Transfer->DmaUnsafeToFree) {
+        /* Runtime retains this transfer and its locked MDLs beyond CLOSE/REMOVE. */
+        LecTrace("DMA32: retained transfer token=%lu\n", Transfer->Token);
+        return;
     }
 
     LecFreeMdlChain(Transfer->SourceMdlChain);
@@ -108,149 +104,6 @@ LecBuildSourceMdlChain(
     }
 
     *FirstMdl = first;
-    return STATUS_SUCCESS;
-}
-
-static
-NTSTATUS
-LecBuildDescriptorTable(
-    _Inout_ PLECS65_TRANSFER Transfer
-    )
-{
-    PLECS65_DMA_DESCRIPTOR table;
-    PPFN_NUMBER tablePfns;
-    ULONG tablePages;
-    ULONG tableSlot = 0;
-    ULONG totalDwords = 0;
-    PMDL sourceMdl;
-
-    Transfer->DescriptorBuffer = ExAllocatePool2(
-        POOL_FLAG_NON_PAGED,
-        LECS65_DMA_TABLE_BYTES,
-        LECS65_TAG);
-    if (Transfer->DescriptorBuffer == NULL) {
-        return STATUS_INSUFFICIENT_RESOURCES;
-    }
-
-    RtlZeroMemory(
-        Transfer->DescriptorBuffer,
-        LECS65_DMA_TABLE_BYTES);
-
-    Transfer->DescriptorMdl = IoAllocateMdl(
-        Transfer->DescriptorBuffer,
-        LECS65_DMA_TABLE_BYTES,
-        FALSE,
-        FALSE,
-        NULL);
-    if (Transfer->DescriptorMdl == NULL) {
-        return STATUS_INSUFFICIENT_RESOURCES;
-    }
-
-    MmBuildMdlForNonPagedPool(Transfer->DescriptorMdl);
-
-    tablePfns = MmGetMdlPfnArray(Transfer->DescriptorMdl);
-    tablePages = ADDRESS_AND_SIZE_TO_SPAN_PAGES(
-        Transfer->DescriptorBuffer,
-        LECS65_DMA_TABLE_BYTES);
-
-    if (tablePages < 1) {
-        return STATUS_INTERNAL_ERROR;
-    }
-
-    if ((((ULONGLONG)tablePfns[0]) << PAGE_SHIFT) > MAXULONG) {
-        LecTrace(
-            "DMA table first page above 4GiB: PFN=%I64u\n",
-            (ULONGLONG)tablePfns[0]);
-        return STATUS_NOT_SUPPORTED;
-    }
-
-    Transfer->DescriptorTablePhysical =
-        (ULONG)(((ULONGLONG)tablePfns[0]) << PAGE_SHIFT);
-
-    table = (PLECS65_DMA_DESCRIPTOR)Transfer->DescriptorBuffer;
-
-    for (sourceMdl = Transfer->SourceMdlChain;
-         sourceMdl != NULL;
-         sourceMdl = sourceMdl->Next) {
-        PPFN_NUMBER sourcePfns = MmGetMdlPfnArray(sourceMdl);
-        ULONG remaining = MmGetMdlByteCount(sourceMdl);
-        ULONG pageOffset = MmGetMdlByteOffset(sourceMdl);
-        ULONG pageIndex = 0;
-
-        while (remaining != 0) {
-            ULONG bytesThisPage = min(
-                remaining,
-                PAGE_SIZE - pageOffset);
-            ULONGLONG physical =
-                (((ULONGLONG)sourcePfns[pageIndex]) << PAGE_SHIFT) +
-                pageOffset;
-            ULONG pageNumber = tableSlot / 512;
-            ULONG slotInPage = tableSlot % 512;
-
-            if (slotInPage == 511) {
-                ULONGLONG nextTablePage;
-
-                if (pageNumber + 1 >= tablePages) {
-                    return STATUS_BUFFER_OVERFLOW;
-                }
-
-                nextTablePage =
-                    ((ULONGLONG)tablePfns[pageNumber + 1]) << PAGE_SHIFT;
-                if (nextTablePage > MAXULONG) {
-                    LecTrace(
-                        "DMA table chain page above 4GiB: page=%lu PA=%I64X\n",
-                        pageNumber + 1,
-                        nextTablePage);
-                    return STATUS_NOT_SUPPORTED;
-                }
-
-                table[tableSlot].CountDwords = 0;
-                table[tableSlot].PhysicalAddress = (ULONG)nextTablePage;
-                ++tableSlot;
-                ++pageNumber;
-                slotInPage = 0;
-            }
-
-            if (physical > MAXULONG ||
-                physical + bytesThisPage - 1 > MAXULONG) {
-                LecTrace(
-                    "DMA source page above 4GiB: PA=%I64X bytes=%lu\n",
-                    physical,
-                    bytesThisPage);
-                return STATUS_NOT_SUPPORTED;
-            }
-
-            if ((bytesThisPage & 3U) != 0) {
-                return STATUS_DATATYPE_MISALIGNMENT;
-            }
-
-            table[tableSlot].CountDwords = bytesThisPage >> 2;
-            table[tableSlot].PhysicalAddress = (ULONG)physical;
-            totalDwords += bytesThisPage >> 2;
-            ++tableSlot;
-
-            remaining -= bytesThisPage;
-            ++pageIndex;
-            pageOffset = 0;
-        }
-    }
-
-    if ((tableSlot / 512) >= tablePages) {
-        return STATUS_BUFFER_OVERFLOW;
-    }
-
-    table[tableSlot].CountDwords = 0;
-    table[tableSlot].PhysicalAddress = 0;
-
-    Transfer->TotalDwords = totalDwords;
-
-    LecTrace(
-        "DMA descriptor table: token=%lu SGTA=0x%08lX dwords=%lu slots=%lu\n",
-        Transfer->Token,
-        Transfer->DescriptorTablePhysical,
-        Transfer->TotalDwords,
-        tableSlot + 1);
-
     return STATUS_SUCCESS;
 }
 
@@ -327,11 +180,9 @@ LecRegisterTransfer(
         return status;
     }
 
-    status = LecBuildDescriptorTable(transfer);
-    if (!NT_SUCCESS(status)) {
-        LecFreeTransfer(transfer);
-        return status;
-    }
+    /* CFDC2124 owns pinned pages only. The serialized MAM/MTT request
+     * maps the entire registered data extent, excluding the trailer. */
+    transfer->TotalDwords = dataBytes / sizeof(ULONG);
 
     KeWaitForSingleObject(
         &DevExt->TransferMutex,
@@ -516,7 +367,7 @@ LecInterruptService(
 
     UNREFERENCED_PARAMETER(Interrupt);
 
-    if (!devExt->Started ||
+    if (!devExt->Started || devExt->DmaHardwareUnavailable ||
         devExt->Bar[0] == NULL ||
         devExt->BarLength[0] < LECS65_BAR0_INTST + sizeof(ULONG) ||
         devExt->Bar[1] == NULL ||
@@ -579,6 +430,17 @@ LecInterruptService(
      * synchronous acquisition thread's later cleanup.
      */
     if ((status & 0x01UL) != 0) {
+        ULONGLONG generation = (ULONGLONG)InterlockedCompareExchange64(
+            &devExt->DmaActiveGeneration, 0, 0);
+        if (generation != 0) {
+            if ((status & 0x02UL) != 0) {
+                (void)LecDmaCompletionFinishWait(&devExt->DmaCompletion,
+                    generation, FALSE);
+            } else {
+                (void)LecDmaCompletionObservePhysicalIrq(
+                    &devExt->DmaCompletion, generation);
+            }
+        }
         iimcl = (volatile ULONG*)(
             devExt->Bar[0] + LECS65_BAR0_IIMCL);
         WRITE_REGISTER_ULONG(iimcl, 0UL);
@@ -710,15 +572,17 @@ LecInterruptDpc(
         0);
 
     if ((pending & 0x01UL) != 0) {
-        PLECS65_TRANSFER transfer =
-            (PLECS65_TRANSFER)devExt->CurrentTransfer;
-
-        if (transfer != NULL) {
-            KeSetEvent(
-                &transfer->CompletionEvent,
-                IO_NO_INCREMENT,
-                FALSE);
+        PLECS65_TRANSFER transfer;
+        KeAcquireSpinLockAtDpcLevel(&devExt->DmaCompletionLock);
+        transfer = (PLECS65_TRANSFER)devExt->CurrentTransfer;
+        /* Software CFDC2400 pending bits alone cannot signal a mapped
+         * transfer. Other legacy pending bits retain their original ABI. */
+        if (transfer != NULL &&
+            LecDmaCompletionConsumeSignal(&devExt->DmaCompletion,
+                (ULONGLONG)devExt->DmaActiveGeneration)) {
+            KeSetEvent(&transfer->CompletionEvent, IO_NO_INCREMENT, FALSE);
         }
+        KeReleaseSpinLockFromDpcLevel(&devExt->DmaCompletionLock);
     }
 
     if ((pending & (0x02UL | 0x04UL | 0x10UL | 0x20UL)) != 0) {
@@ -779,7 +643,7 @@ LecInterruptDpc(
      * 0x0200 here. Do not synthesize probe presence without real hardware
      * input, and do not repeatedly poll HWInt from this DPC.
      */
-    if ((pending & 0x08UL) != 0 &&
+    if ((pending & 0x08UL) != 0 && !devExt->DmaHardwareUnavailable &&
         devExt->Bar[1] != NULL &&
         devExt->BarLength[1] >= LECS65_BAR1_HWINT + sizeof(ULONG)) {
         volatile ULONG* hwInt = (volatile ULONG*)(
