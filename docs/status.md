@@ -28,8 +28,8 @@ hardware tests require separate owner approval; the owner has authorized the bou
 | M1 architecture | Explicit v3 map/flush selected; normal retirement compatibility premise explicitly accepted for candidate 1 |
 | M2 implementation | Mapped MAM/MTT runtime integrated with physical completion and rundown; normal retirement gate defaults off |
 | M3 offline validation | 94 mapping, 17 layout, 39 completion, 2 interleavings and 5000 race iterations PASS; WDK compile/link PASS at fff6801, both policy modes, 0 warnings / 0 errors |
-| M4 practical 2 GiB | Owner functional PASS (8/8); post-install PnP/SYS identity readback pending |
-| M5 practical 8 GiB | Not authorized or performed |
+| M4 practical 2 GiB | Owner functional PASS (8/8); installation transcript confirms candidate package and on-disk SYS, immediate CIM binding still reported oem100 |
+| M5 practical 8 GiB | Owner already fitted 8 GiB; current oem115.inf binding and signed SYS hash verified; functional test not yet reported or separately authorized |
 
 CI run: https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/actions/runs/46717396790
 All five host/source jobs successful. WDK compile review at fff6801:
@@ -37,16 +37,19 @@ https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/actions/runs/4671739684
 Both policy modes compiled and linked at fff6801, 0 warnings and 0 errors.
 Candidate 1 unsigned pre-release published (test-only). Local signing and
 rollback preparation PASS. Owner reports 8/8 normal functional checks PASS
-at 2 GiB. Installation transcript and post-install PnP/SYS hash are still
-needed to bind this result independently to the exact signed candidate.
+at 2 GiB. Subsequent installation transcript confirms pnputil success, healthy PnP and
+candidate SYS on disk at 2 GiB, but immediate CIM query still showed oem100.
+Current readback with 8 GiB confirms oem115.inf / 0.2026.1201.1 and exact
+candidate SYS. The loaded image at the earlier 2 GiB test is not independently
+established.
 
 Current technical decisions, test identities and blockers:
 [RAM/DMA compatibility](oem100-ram-dma-compatibility.md).
 Candidate 1 preparation PASS on the owner system with 2 GiB installed.
 Frozen source fff6801, CI run 46752263459, version 0.2026.1201.1.
 Signed SYS SHA-256:
-048B76AD012E0E9F4F4410B7FB76BA0ABE5FC618015767210FEA09078D5DA1A6. Owner authorized the ordinary 2 GiB test and reports PASS. Next: passive
-identity verification while still at 2 GiB, then separate 8 GiB authorization. See canonical DMA
+048B76AD012E0E9F4F4410B7FB76BA0ABE5FC618015767210FEA09078D5DA1A6. Owner authorized the ordinary 2 GiB test and reports PASS. The owner has already changed RAM to 8 GiB; passive current identity
+readback PASS. Separate 8 GiB functional-test authorization remains required. See canonical DMA
 compatibility document for the precise premise and risks.
 
 Public test-only pre-release: https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/releases/tag/test-oem100-ram-dma32-0.2026.1201.1

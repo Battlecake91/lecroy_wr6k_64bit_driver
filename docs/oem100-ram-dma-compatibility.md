@@ -663,3 +663,31 @@ down normally with acquisition stopped, install 8 GiB with power
 disconnected, boot normally and verify the same signed candidate
 identity before ordinary XStream regression. No new driver, forced
 fault, suspend/resume experiment or automatic recovery action.
+
+
+### Installation transcript and current 8 GiB identity readback
+
+The owner supplied the previously missing installation transcript.
+The 2 GiB preflight and all candidate/reference hashes passed; existing
+test-signing was confirmed, verifier flags 0 and no verified drivers.
+PnPUtil added and installed oem115.inf, exit code 0; device status OK,
+CM_PROB_NONE. No forced restart or package deletion. The installed SYS
+full-file hash matched candidate 1, but the immediate CIM signed-driver
+query still reported oem100.inf / 0.2026.930.54. This may reflect delayed
+metadata or pending activation; the transcript alone cannot prove which
+image was executing during the earlier 2 GiB functional test.
+Retain the owner-reported 8/8 functional result with that qualification.
+
+The subsequent owner readback shows two 4294967296-byte DIMMs (8 GiB
+installed), oem115.inf / 0.2026.1201.1 bound to the LeCroy device, and
+installed SYS SHA-256
+048B76AD012E0E9F4F4410B7FB76BA0ABE5FC618015767210FEA09078D5DA1A6,
+exactly the locally signed candidate. oem100.inf / 0.2026.930.54 is
+still retained in Driver Store. The owner recalled oem109, but the
+actual current readback identifies oem115, not oem109.
+The owner changed RAM before separate M5 approval; do not infer an
+8 GiB functional PASS or an active >4 GiB DMA allocation from this
+passive readback. No source, package, signing or configuration changes
+performed by this chat. No further installation required. Confirm
+healthy device state and normal boot, obtain separate approval for
+ordinary 8 GiB functional testing; use the same test checklist.
