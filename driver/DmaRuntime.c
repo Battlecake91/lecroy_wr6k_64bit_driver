@@ -117,6 +117,24 @@ Exit:
     KeReleaseMutex(&DevExt->TransferMutex, FALSE);
 }
 
+/* PnP surprise notification is serialized with START/STOP publication.
+ * Request quarantine before draining IOCTLs. Do not dereference Transfer
+ * here: its owner still holds TransferMutex. */
+VOID
+LecDmaRuntimeSurprise(PLECS65_DEVICE_EXTENSION DevExt)
+{
+    PLECS65_DMA_RUNTIME runtime = DevExt->DmaRuntime;
+    BOOLEAN late = FALSE;
+    InterlockedExchange(&DevExt->DmaHardwareUnavailable, 1);
+    if (runtime != NULL) {
+        InterlockedExchange(&g_DmaQuarantined, 1);
+        InterlockedExchange(&DevExt->DmaUnknownActive, 1);
+        (void)LecSgSyncOwnerQuarantine(&runtime->Owner, &late);
+        LecDmaQuarantineAdapterContext(runtime->Adapter);
+        LecTrace("DMA32: surprise quarantine, release already committed=%u\n", late);
+    }
+}
+
 NTSTATUS
 LecDmaPrepareTransfer(PLECS65_DEVICE_EXTENSION DevExt, PLECS65_TRANSFER Transfer)
 {
@@ -264,7 +282,8 @@ LecDmaFinishTransfer(PLECS65_DEVICE_EXTENSION DevExt,
         return OperationStatus;
     }
     phase = LecDmaCompletionReadPhase(&DevExt->DmaCompletion);
-    if (DevExt->DmaHardwareUnavailable || phase == LecDmaCompletionUnknownActive ||
+    if (DevExt->DmaHardwareUnavailable || DevExt->DmaUnknownActive ||
+        phase == LecDmaCompletionUnknownActive ||
         phase == LecDmaCompletionQuarantined) {
         LecDmaRetainRuntime(DevExt, runtime);
         return NT_SUCCESS(OperationStatus) ? STATUS_IO_DEVICE_ERROR : OperationStatus;

@@ -1796,6 +1796,7 @@ LecExecuteLegacyMttTransferLocked(
     LARGE_INTEGER timeout;
     NTSTATUS status;
     NTSTATUS disableStatus;
+    ULONG mappedSgta;
     BOOLEAN transferSelected = FALSE;
     BOOLEAN transferInterruptEnabled = FALSE;
 
@@ -1823,6 +1824,7 @@ LecExecuteLegacyMttTransferLocked(
 
     status = LecDmaPrepareTransfer(DevExt, Transfer);
     if (!NT_SUCCESS(status)) return status;
+    mappedSgta = Transfer->DescriptorTablePhysical;
 
     WRITE_REGISTER_ULONG(
         sgta,
@@ -1891,16 +1893,18 @@ Cleanup:
         LecDmaDeselectTransfer(DevExt, Transfer);
     }
 
+    status = LecDmaFinishTransfer(DevExt, Transfer, status);
+
     LecTrace(
         "CFDC2110 family1 MTT DMA: token=%lu bytes=%lu SGTA=0x%08lX IIMTC=%lu MTTRGO=%u status=0x%08X\n",
         Transfer->Token,
         Transfer->DataBytes,
-        Transfer->DescriptorTablePhysical,
+        mappedSgta,
         Transfer->TotalDwords,
         (ULONG)LaunchUnits,
         status);
 
-    return LecDmaFinishTransfer(DevExt, Transfer, status);
+    return status;
 }
 
 static
@@ -3428,6 +3432,7 @@ LecIoctlAcquireBufferedOneChannel(
     LARGE_INTEGER timeout;
     NTSTATUS status;
     NTSTATUS disableStatus;
+    ULONG mappedSgta;
     BOOLEAN transferSelected = FALSE;
     BOOLEAN transferInterruptEnabled = FALSE;
     ULONG i;
@@ -3528,6 +3533,7 @@ LecIoctlAcquireBufferedOneChannel(
 
     status = LecDmaPrepareTransfer(DevExt, transfer);
     if (!NT_SUCCESS(status)) goto Exit;
+    mappedSgta = transfer->DescriptorTablePhysical;
 
     /* FUN_000120DC clears GPIODAT bit 16 before acquisition setup. */
     gpioValue = READ_REGISTER_ULONG(gpioData);
@@ -3690,18 +3696,19 @@ CleanupTransfer:
     LecWriteU32(SystemBuffer, requestedBytes);
     *Information = sizeof(ULONG);
 
+    status = LecDmaFinishTransfer(DevExt, transfer, status);
+
     LecTrace(
         "CFDC2138 one-channel DMA: token=%lu ch=%u config=0x%08lX bytes=%lu SGTA=0x%08lX IIMTC=%lu MAMRGO=%lu status=0x%08X\n",
         token,
         (ULONG)channel,
         config,
         requestedBytes,
-        transfer->DescriptorTablePhysical,
+        mappedSgta,
         transfer->TotalDwords,
         launchCount,
         status);
 
-    status = LecDmaFinishTransfer(DevExt, transfer, status);
 Exit:
     KeReleaseMutex(&DevExt->TransferMutex, FALSE);
     return status;
@@ -4230,7 +4237,7 @@ LecS65DeviceControl(
             ULONG errorMaskRequest;
             ULONG programmedErrm;
             ULONG newInterruptMask;
-            volatile ULONG* errm;
+            volatile ULONG* errm = NULL;
 
             RtlCopyMemory(
                 &control,

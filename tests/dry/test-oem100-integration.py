@@ -60,3 +60,9 @@ assert "LecSgSyncReleaseCompleted" in runtime and "LecDmaRetainRuntime" in runti
 assert "#define LECS65_ENABLE_OEM100_NORMAL_RETIREMENT 0" in current("driver/LecS65Drv.h")
 assert "LecDmaRuntimeStop(devExt);\n        LecReleaseAllTransfers(devExt);" in current("driver/Device.c")
 print("PASS: physical IRQ publication, no PFN fallback, synchronized GO and retirement gate")
+
+dev = current("driver/Device.c")
+assert dev.index("status = LecDmaRuntimeStart(devExt)") < dev.index("status = LecHandleStartDevice(", dev.index("LecS65Pnp("))
+assert dev.index("LecDmaRuntimeSurprise(devExt);") < dev.index("LecCloseIoAdmission(devExt);", dev.index("case IRP_MN_SURPRISE_REMOVAL:"))
+assert "LecSgSyncOwnerQuarantine(&runtime->Owner, &late)" in runtime
+print("PASS: early ownership rejection and surprise-release quarantine request")

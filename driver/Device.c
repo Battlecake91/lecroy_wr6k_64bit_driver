@@ -499,13 +499,13 @@ LecS65Pnp(
     case IRP_MN_START_DEVICE:
         status = LecForwardAndWait(devExt, Irp);
         if (NT_SUCCESS(status)) {
-            status = LecHandleStartDevice(
-                devExt,
-                stack->Parameters.StartDevice.AllocatedResourcesTranslated);
-
+            /* Reject retained/unknown DMA ownership before board startup MMIO. */
+            status = LecDmaRuntimeStart(devExt);
             if (NT_SUCCESS(status)) {
-                status = LecDmaRuntimeStart(devExt);
-                if (!NT_SUCCESS(status)) LecUnmapBars(devExt);
+                status = LecHandleStartDevice(
+                    devExt,
+                    stack->Parameters.StartDevice.AllocatedResourcesTranslated);
+                if (!NT_SUCCESS(status)) LecDmaRuntimeStop(devExt);
             }
             if (NT_SUCCESS(status)) {
                 NTSTATUS irqStatus;
@@ -554,7 +554,7 @@ LecS65Pnp(
         return LecForwardLockedIrp(devExt, Irp, FALSE);
 
     case IRP_MN_SURPRISE_REMOVAL:
-        InterlockedExchange(&devExt->DmaHardwareUnavailable, 1);
+        LecDmaRuntimeSurprise(devExt);
         LecCloseIoAdmission(devExt);
         devExt->Started = FALSE;
         LecDisableInterfaces(devExt);

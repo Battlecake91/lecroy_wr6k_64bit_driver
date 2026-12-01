@@ -388,6 +388,7 @@ PLECS65_TRANSFER LecFindTransferOwned(
 /* Scoped DMA runtime; prepare/launch/finish require TransferMutex. */
 NTSTATUS LecDmaRuntimeStart(PLECS65_DEVICE_EXTENSION DevExt);
 VOID LecDmaRuntimeStop(PLECS65_DEVICE_EXTENSION DevExt);
+VOID LecDmaRuntimeSurprise(PLECS65_DEVICE_EXTENSION DevExt);
 NTSTATUS LecDmaPrepareTransfer(PLECS65_DEVICE_EXTENSION DevExt, PLECS65_TRANSFER Transfer);
 NTSTATUS LecDmaSelectTransfer(PLECS65_DEVICE_EXTENSION DevExt, PLECS65_TRANSFER Transfer);
 VOID LecDmaDeselectTransfer(PLECS65_DEVICE_EXTENSION DevExt, PLECS65_TRANSFER Transfer);
