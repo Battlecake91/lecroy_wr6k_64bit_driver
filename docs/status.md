@@ -24,7 +24,7 @@ hardware tests require separate owner approval.
 | Milestone | Current status |
 | --- | --- |
 | M0 source basis | PASS: branch created at accepted pin, mandatory docs copied before code |
-| M1 architecture | Explicit v3 map/flush selected; normal retirement compatibility premise awaiting owner decision |
+| M1 architecture | Explicit v3 map/flush selected; normal retirement compatibility premise explicitly accepted for candidate 1 |
 | M2 implementation | Mapped MAM/MTT runtime integrated with physical completion and rundown; normal retirement gate defaults off |
 | M3 offline validation | 94 mapping, 17 layout, 39 completion, 2 interleavings and 5000 race iterations PASS; WDK compile/link PASS at fff6801, both policy modes, 0 warnings / 0 errors |
 | M4 practical 2 GiB | Not authorized or performed |
@@ -38,6 +38,7 @@ No signed or published test package, no installation, RAM, BCD or hardware actio
 
 Current technical decisions, test identities and blockers:
 [RAM/DMA compatibility](oem100-ram-dma-compatibility.md).
-Next gate: owner decision on bounded normal physical completion, then a
-frozen first functional package and separate 2 GiB installation/test
-approval. See the canonical DMA document for the precise premise and risks.
+Candidate 1 preparation authorized; source frozen at fff6801, unsigned CI
+artifact and local existing-certificate preparation pending. Installation and
+2 GiB functional test require separate owner approval. See canonical DMA
+compatibility document for the precise premise and risks.

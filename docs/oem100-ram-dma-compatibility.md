@@ -467,3 +467,43 @@ Open limitations: real HAL map-register capacity and zero-register/NULL
 handle behavior, prelaunch bounce copyback on rejected mapping, exact
 source-to-oem100 binary provenance, normal MAM/MTT device completion
 premise, real PnP/power/concurrent-IOCTL behavior and waveform integrity.
+
+## Candidate 1 preparation authorization (2026-12-01)
+
+The owner explicitly accepts the documented normal physical DMA retirement
+premise as a bounded compatibility assumption, and authorizes preparation
+of the first functional 2 GiB candidate only. No installation or hardware
+tests are authorized. Do not equate this acceptance with hardware-idle proof.
+
+Freeze driver revision fff68012523956c06395544dfda9e18b1ec5f205. CI
+builds the exact validated driver and build sources (checked by diff),
+Release x64, normal retirement policy 1, using the existing WDK review
+build. Candidate INF only receives fixed DriverVer=12/01/2026,0.2026.1201.1.
+No driver implementation, ABI, certificate trust, BCD or hardware changes.
+Publish the unsigned SYS/INF plus SHA-256 manifest as a CI artifact;
+the prior review SYS was not retained and its hash is not substituted.
+Use the actual successful run manifest hash as the independent pin.
+
+Local preparation uses scripts/prepare-oem100-candidate1.ps1. It checks
+the manifest and file hashes, 2 GiB installed RAM, present PnP package
+oem100.inf / 0.2026.930.54, installed SYS and published INF, Driver Store
+package hashes, and the exact private archive. It copies the immutable
+reference into a separate rollback folder and uses only the existing
+DBB8F215BE00ACA1D6F7D258773DBE8748387D90 certificate and existing
+trust. Sign only candidate copies, generate and sign their catalog,
+verify signatures and catalog membership, and record final signed hashes
+separately. No new certificate, trust changes, package staging, PnP
+restart, driver removal or test. Missing prerequisites stop preparation.
+
+Rollback plan for a future separately approved test: preserve oem100 in
+Driver Store and both original archive and verified rollback copy. If the
+candidate regresses, stop XStream and do not restart/rebind the device
+while DMA ownership is uncertain. Use controlled shutdown/cold restart as
+appropriate to return to a known hardware state before selecting the
+exact old package. Windows driver ranking may keep the newer candidate;
+use Device Manager's explicit driver selection (Have Disk, verified
+rollback INF) rather than assuming pnputil /install downgrades. Never
+delete the reference package. Reverify installed version, INF, SYS hash,
+PnP state and normal operation before further work. A fresh rollback
+approval/execution plan is required; this is not an executable live action
+or proof that a software reset safely drains the board.
