@@ -301,3 +301,53 @@ quarantine on every normal transfer as a functional implementation.
 No source change to Acquisition.c, Ioctl.c, Device.c, Driver.c,
 LecS65Drv.h or the driver build project has been made in this increment.
 No full driver candidate or installation is authorized by this record.
+
+
+## Staged adapter and explicit mapping owner (2026-12-01)
+
+The second M2 increment selectively stages DmaAdapterStage.c/.h and
+DmaSyncStage.c/.h from recovery commit 8de907821a2e8b81f79b9c4ebfd3025ca55b9296,
+with focused tests isolated from DmaPnpStage and the experimental executor.
+No change to the original driver project or active acquisition paths.
+
+Changes against the reuse reference:
+- Obtain the actual requested map-register count from GetDmaTransferInfo
+  rather than rejecting requests based on a CPU page-span estimate.
+  Reject insufficient reported capacity before channel allocation.
+  The conservative zero-register and NULL-handle rejection remains;
+  actual adapter behavior must be checked before live qualification.
+  No board-command splitting, new launch budget or PFN fallback.
+- The mapped-list capacity calculation now permits the final zero descriptor
+  in slot 511, matching the September encoder. A link remains necessary
+  when additional data follows.
+- LecSgSyncReleaseCompleted requires an explicit RetirementQualified
+  argument in addition to the existing possible-GO and completion state.
+  FALSE rejects release without flushing or freeing. The future parent
+  must quarantine uncertainty; TRUE in the fake test is not a hardware
+  completion proof. No active caller supplies this argument yet.
+- Preserve synchronous channel allocation, per-adapter serialization,
+  exact SG coverage/range checks, partial-map rejection, matching
+  FlushAdapterBuffersEx before FreeAdapterObject, and quarantine on flush
+  failure. Parent ownership of the locked MDLs and one context per physical
+  PDO remain prerequisites; the standalone owner does not establish these.
+- The historical test file was reduced to adapter/mapping-only cases.
+  Added partial mapping with exact returned flush length, terminal-slot
+  coverage, separately qualified completion release and failed-flush
+  retention tests. Mock tests do not exercise actual HAL cache/bounce
+  behavior or real kernel IRQL.
+
+CI commit b7929d29b58b1146f8719ad9397d170f5e17f3d1, run:
+https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/actions/runs/46706002669
+All three jobs SUCCESS; job logs confirm mapping-windows 89/89 PASS,
+layout-linux 17/17 PASS and layout-windows 17/17 PASS (106 distinct
+test cases, 123 executions). Native MSVC host tests use fake WDM DDIs;
+no WDK kernel build or hardware qualification has occurred.
+
+Next integration boundary: audit and integrate minimal file/process,
+PnP/rundown and physical ISR completion ownership against the accepted
+September functions. Establish the device-specific retirement premise
+before connecting a live map/flush path. Review malformed HAL returned
+lengths, pre-launch flush copyback effects, real map-register capacity,
+and the parent lifetime/lock contract. Do not copy the experimental
+executor or treat successful mock retirement as hardware-idle evidence.
+No new SYS package, installation or hardware test.
