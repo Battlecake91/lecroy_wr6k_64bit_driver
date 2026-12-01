@@ -1,0 +1,33 @@
+name: oem100 candidate 1 unsigned package
+
+on:
+  push:
+    branches:
+      - feature/oem100-ram-dma32
+    paths:
+      - '.github/workflows/oem100-candidate1.yml'
+      - 'scripts/package-oem100-candidate1.ps1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch immutable validated driver revision
+        run: git fetch --depth=1 origin fff68012523956c06395544dfda9e18b1ec5f205
+      - name: Build and freeze unsigned candidate
+        shell: powershell
+        run: .\scripts\package-oem100-candidate1.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oem100-candidate1-unsigned
+          path: candidate1-unsigned/
+          if-no-files-found: error
+          retention-days: 30
