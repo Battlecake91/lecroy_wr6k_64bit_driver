@@ -9,6 +9,13 @@ on:
       - 'driver/DmaLayout.h'
       - 'driver/DmaAdapterStage.*'
       - 'driver/DmaSyncStage.*'
+      - 'driver/DmaCompletion.*'
+      - 'driver/DmaRuntime.c'
+      - 'driver/Acquisition.c'
+      - 'driver/Ioctl.c'
+      - 'tests/dry/test-dma-completion*'
+      - 'tests/dry/dma-completion-mock.h'
+      - 'tests/dry/test-oem100-integration.py'
       - 'tests/dry/test-sg-sync*'
       - 'tests/dry/sg-stage-mock.h'
       - 'tests/dry/test-dma-layout*'
@@ -43,3 +50,22 @@ jobs:
       - name: Compile and run v3 mapping ownership tests
         shell: powershell
         run: .\tests\dry\test-sg-sync.ps1
+
+  completion-windows:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile physical-completion state and race tests
+        shell: powershell
+        run: .\tests\dry\test-dma-completion.ps1
+  integration-source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compare original MMIO sequence and DMA integration boundaries
+        run: |
+          git fetch --depth=1 origin 2f21a53d92ca283c42e322f2fc661c67a986e855
+          python3 tests/dry/test-oem100-integration.py

@@ -1,0 +1,62 @@
+"""Source-level compatibility checks; not a kernel execution or hardware test."""
+from pathlib import Path
+import re
+import subprocess
+
+ROOT = Path(__file__).resolve().parents[2]
+BASE = "2f21a53d92ca283c42e322f2fc661c67a986e855"
+
+
+def original(path):
+    return subprocess.check_output(["git", "show", f"{BASE}:{path}"], cwd=ROOT, text=True)
+
+
+def current(path):
+    return (ROOT / path).read_text(encoding="utf-8")
+
+
+def section(source, start, end):
+    return source[source.index(start):source.index(end, source.index(start) + len(start))]
+
+
+def mmio(source):
+    source = re.sub(r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S)
+    tokens = re.findall(r"(?:WRITE_REGISTER_ULONG|READ_REGISTER_ULONG)\s*\([^;]+?\)", source)
+    return [re.sub(r"\s+", "", t) for t in tokens]
+
+
+old_ioctl = original("driver/Ioctl.c")
+new_ioctl = current("driver/Ioctl.c")
+runtime = current("driver/DmaRuntime.c")
+for name, end, go, value in [
+    ("LecExecuteLegacyMttTransferLocked(", "\nstatic\nBOOLEAN", "mttrgo", "(ULONG)LaunchUnits"),
+    ("LecIoctlAcquireBufferedOneChannel(", "\nstatic\nNTSTATUS\nLecIoctlRegisterRead", "mamRgo", "launchCount"),
+]:
+    before = section(old_ioctl, name, end)
+    after = section(new_ioctl, name, end)
+    launch = f"LecDmaLaunchTransfer(DevExt, iimcl, {go}, {value})"
+    assert after.count(launch) == 1, name
+    # Expand only the wrapper's unchanged pair of original writes.
+    expanded = after.replace(launch, f"WRITE_REGISTER_ULONG(iimcl, 1UL); WRITE_REGISTER_ULONG({go}, {value})")
+    assert mmio(before) == mmio(expanded), (name, mmio(before), mmio(expanded))
+    assert after.index("LecDmaPrepareTransfer") < after.index("WRITE_REGISTER_ULONG"), name
+    assert after.index("LecDmaFinishTransfer") > after.index("LecDmaLaunchTransfer"), name
+    for abi in ("currentMask | 0x01UL", "cleanupMask & ~0x01UL", "-50000000LL"):
+        assert abi in before and abi in after, (name, abi)
+    print(f"PASS: {name} MMIO and original interrupt masks/wait preserved")
+
+old_acq = original("driver/Acquisition.c")
+new_acq = current("driver/Acquisition.c")
+old_isr = section(old_acq, "LecInterruptService(", "\nVOID\nLecInterruptDpc(")
+new_isr = section(new_acq, "LecInterruptService(", "\nVOID\nLecInterruptDpc(")
+assert mmio(old_isr) == mmio(new_isr), "ISR MMIO sequence changed"
+assert new_isr.index("WRITE_REGISTER_ULONG(intst, status)") < new_isr.index("LecDmaCompletionObservePhysicalIrq")
+assert "LecDmaCompletionConsumeSignal" in new_acq
+assert "MmGetMdlPfnArray" not in new_acq and "LecBuildDescriptorTable" not in new_acq
+assert "WRITE_REGISTER_ULONG(go->CompletionControl, 1UL)" in runtime
+assert "WRITE_REGISTER_ULONG(go->GoRegister, go->GoValue)" in runtime
+assert "KeSynchronizeExecution" in runtime
+assert "LecSgSyncReleaseCompleted" in runtime and "LecDmaRetainRuntime" in runtime
+assert "#define LECS65_ENABLE_OEM100_NORMAL_RETIREMENT 0" in current("driver/LecS65Drv.h")
+assert "LecDmaRuntimeStop(devExt);\n        LecReleaseAllTransfers(devExt);" in current("driver/Device.c")
+print("PASS: physical IRQ publication, no PFN fallback, synchronized GO and retirement gate")

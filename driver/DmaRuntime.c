@@ -23,6 +23,8 @@ typedef struct _LECS65_DMA_RUNTIME {
 /* Retention is intentionally terminal within this loaded image. Rebinding
  * after uncertain activity is not a recovery protocol. */
 static volatile LONG g_DmaQuarantined;
+static const BOOLEAN g_NormalRetirementEnabled =
+    (BOOLEAN)(LECS65_ENABLE_OEM100_NORMAL_RETIREMENT != 0);
 
 static VOID
 LecDmaRetainRuntime(PLECS65_DEVICE_EXTENSION DevExt,
@@ -85,13 +87,15 @@ Fail:
 VOID
 LecDmaRuntimeStop(PLECS65_DEVICE_EXTENSION DevExt)
 {
-    PLECS65_DMA_RUNTIME runtime = DevExt->DmaRuntime;
+    PLECS65_DMA_RUNTIME runtime;
     NTSTATUS status;
-    if (runtime == NULL) return;
+    KeWaitForSingleObject(&DevExt->TransferMutex, Executive, KernelMode, FALSE, NULL);
+    runtime = DevExt->DmaRuntime;
+    if (runtime == NULL) goto Exit;
     if (DevExt->DmaUnknownActive || runtime->Transfer != NULL ||
         runtime->Token != 0 || runtime->PossibleGo) {
         LecDmaRetainRuntime(DevExt, runtime);
-        return;
+        goto Exit;
     }
     status = LecSgSyncOwnerStop(&runtime->Owner);
     if (NT_SUCCESS(status)) status = LecSgSyncOwnerDrainNoLaunch(&runtime->Owner);
@@ -103,12 +107,14 @@ LecDmaRuntimeStop(PLECS65_DEVICE_EXTENSION DevExt)
     }
     if (!NT_SUCCESS(status)) {
         LecDmaRetainRuntime(DevExt, runtime);
-        return;
+        goto Exit;
     }
     ExFreePoolWithTag(runtime->Elements, LECS65_TAG);
     ExFreePoolWithTag(runtime->Segments, LECS65_TAG);
     ExFreePoolWithTag(runtime, LECS65_TAG);
     DevExt->DmaRuntime = NULL;
+Exit:
+    KeReleaseMutex(&DevExt->TransferMutex, FALSE);
 }
 
 NTSTATUS
@@ -122,7 +128,7 @@ LecDmaPrepareTransfer(PLECS65_DEVICE_EXTENSION DevExt, PLECS65_TRANSFER Transfer
 
     /* The owner must explicitly accept the device-specific normal retirement
      * premise before a functional candidate is built. No PFN fallback. */
-    if (!LECS65_ENABLE_OEM100_NORMAL_RETIREMENT) return STATUS_NOT_SUPPORTED;
+    if (!g_NormalRetirementEnabled) return STATUS_NOT_SUPPORTED;
     if (runtime == NULL || runtime->Transfer != NULL || runtime->Token != 0 ||
         DevExt->DmaUnknownActive || DevExt->DmaHardwareUnavailable ||
         !DevExt->InterruptConnected || Transfer->DmaUnsafeToFree) {
@@ -267,7 +273,7 @@ LecDmaFinishTransfer(PLECS65_DEVICE_EXTENSION DevExt,
         /* A matching physical ISR/DPC, exact successful wait and cleanup
          * qualify only the historical NORMAL completion premise. This is not
          * an independent board-idle or abort proof. */
-        if (!LECS65_ENABLE_OEM100_NORMAL_RETIREMENT ||
+        if (!g_NormalRetirementEnabled ||
             LecDmaCompletionFinishCleanup(&DevExt->DmaCompletion, runtime->Token,
                 OperationStatus == STATUS_SUCCESS, OperationStatus == STATUS_SUCCESS)) {
             LecDmaRetainRuntime(DevExt, runtime);

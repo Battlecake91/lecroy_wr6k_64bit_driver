@@ -4255,11 +4255,14 @@ LecS65DeviceControl(
              * FUN_000108D6 error-reassertion branch.
              */
             programmedErrm = ~errorMaskRequest;
-            status = LecResolveRegister(
-                devExt,
-                0,
-                0x008,
-                &errm);
+            /* Serialize this legacy read/modify/write of INTEN with MAM/MTT.
+             * The mask values and ordering are unchanged. */
+            KeWaitForSingleObject(&devExt->TransferMutex, Executive, KernelMode, FALSE, NULL);
+            if (devExt->DmaUnknownActive || devExt->DmaHardwareUnavailable) {
+                status = STATUS_DEVICE_NOT_READY;
+            } else {
+                status = LecResolveRegister(devExt, 0, 0x008, &errm);
+            }
 
             if (NT_SUCCESS(status)) {
                 InterlockedExchange(
@@ -4285,6 +4288,7 @@ LecS65DeviceControl(
                     newInterruptMask);
             }
 
+            KeReleaseMutex(&devExt->TransferMutex, FALSE);
             information = 0;
             LecTrace(
                 "CFDC2190 control=0x%08lX ERRM input=0x%08lX programmed=0x%08lX -> 0x%08X\n",

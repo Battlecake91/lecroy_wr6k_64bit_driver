@@ -16,6 +16,9 @@ enum {
     MODE_BLOCK_FREE,
     MODE_BLOCK_COMMON_FAILURE,
     MODE_PARTIAL_MAPPING,
+    MODE_ZERO_MAPPED_LENGTH,
+    MODE_OVERREPORTED_LENGTH,
+    MODE_NULL_REGISTER_BASE,
     MODE_FLUSH_FAILURE
 };
 
@@ -144,7 +147,7 @@ static NTSTATUS fakeAllocateChannel(PDMA_ADAPTER dmaAdapter,
     if (mode == MODE_GET_RESOURCE_FAILURE) {
         return STATUS_INSUFFICIENT_RESOURCES;
     }
-    *base = dmaAdapter; /* opaque test handle unique to each adapter */
+    *base = mode == MODE_NULL_REGISTER_BASE ? NULL : dmaAdapter; /* opaque handle */
     return STATUS_SUCCESS;
 }
 
@@ -160,7 +163,12 @@ static NTSTATUS fakeMap(PDMA_ADAPTER dmaAdapter, PMDL mdl, PVOID base,
         InterlockedIncrement(&badDdiArguments);
         return STATUS_INVALID_PARAMETER;
     }
-    if (mode == MODE_PARTIAL_MAPPING) {
+    if (mode == MODE_ZERO_MAPPED_LENGTH || mode == MODE_OVERREPORTED_LENGTH) {
+        *size = mode == MODE_ZERO_MAPPED_LENGTH ? 0 : *size + 4;
+        list->NumberOfElements = 1;
+        list->Elements[0] = sg.Elements[0];
+        list->Elements[0].Length = *size;
+    } else if (mode == MODE_PARTIAL_MAPPING) {
         *size /= 2;
         list->NumberOfElements = 1;
         list->Elements[0] = sg.Elements[0];
@@ -713,6 +721,16 @@ int main(void)
         device.References == 0);
     mode = MODE_NORMAL;
 
+    mode = MODE_NULL_REGISTER_BASE;
+    freesBefore = freeCalls;
+    {
+        LONG flushesBefore = flushCalls;
+        status = LecSgSyncMapNoLaunch(&owner, mdls, 128, &id);
+        check("successful channel with NULL handle freed without mapping or flush",
+            status == STATUS_INVALID_DEVICE_STATE && id == 0 &&
+            freeCalls == freesBefore + 1 && flushCalls == flushesBefore &&
+            owner.Outstanding == 0 && device.References == 0);
+    }
     mode = MODE_PARTIAL_MAPPING;
     freesBefore = freeCalls;
     {
@@ -1050,6 +1068,36 @@ int main(void)
         mode = MODE_NORMAL;
     }
 
+    {
+        /* Invalid HAL-returned lengths do not authorize a bogus flush. */
+        static LECS65_SG_SYNC_OWNER invalidOwners[2];
+        static LECS65_DMA_ADAPTER_CONTEXT invalidContexts[2];
+        static DMA_ADAPTER invalidAdapters[2];
+        static DMA_OPERATIONS invalidOps[2];
+        static FAKE_DEVICE invalidDevices[2];
+        unsigned bad;
+        for (bad = 0; bad < 2; ++bad) {
+            LONG oldFrees = freeCalls;
+            LONG oldFlushes = flushCalls;
+            initOperations(&invalidOps[bad]);
+            invalidAdapters[bad].DmaOperations = &invalidOps[bad];
+            initAdapterContext(&invalidContexts[bad], &invalidAdapters[bad],
+                &invalidDevices[bad], drainDescriptorTable, sizeof(drainDescriptorTable), 0x70000);
+            LecSgSyncOwnerConstruct(&invalidOwners[bad]);
+            check("malformed-length owner initializes",
+                LecSgSyncOwnerInit(&invalidOwners[bad], &invalidContexts[bad]) == STATUS_SUCCESS);
+            mode = bad == 0 ? MODE_ZERO_MAPPED_LENGTH : MODE_OVERREPORTED_LENGTH;
+            status = LecSgSyncMapNoLaunch(&invalidOwners[bad], mdls, 128, &id);
+            check(bad == 0 ? "zero successful extent retained without flush" :
+                "overreported successful extent retained without flush",
+                status == STATUS_DEVICE_BUSY && id == 0 &&
+                invalidOwners[bad].State == LecSgSyncOwnerQuarantined &&
+                invalidOwners[bad].Outstanding == 1 && invalidContexts[bad].Quarantined &&
+                invalidDevices[bad].References == 1 &&
+                freeCalls == oldFrees && flushCalls == oldFlushes);
+        }
+        mode = MODE_NORMAL;
+    }
     CloseHandle(getEntered);
     CloseHandle(allowGet);
     CloseHandle(freeEntered);
