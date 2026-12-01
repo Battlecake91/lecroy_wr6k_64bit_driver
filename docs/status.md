@@ -34,7 +34,7 @@ CI run: https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/actions/runs/46
 All five host/source jobs successful. WDK compile review at fff6801:
 https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/actions/runs/46717396846
 Both policy modes compiled and linked at fff6801, 0 warnings and 0 errors.
-Candidate 1 unsigned artifact produced; no signed package, installation,
+Candidate 1 unsigned pre-release published (test-only); no signed package, installation,
 RAM, BCD or hardware action.
 
 Current technical decisions, test identities and blockers:
@@ -44,3 +44,5 @@ artifact verified from successful run 46752263459; local existing-certificate
 preparation and baseline readback pending. Installation and
 2 GiB functional test require separate owner approval. See canonical DMA
 compatibility document for the precise premise and risks.
+
+Public test-only pre-release: https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/releases/tag/test-oem100-ram-dma32-0.2026.1201.1

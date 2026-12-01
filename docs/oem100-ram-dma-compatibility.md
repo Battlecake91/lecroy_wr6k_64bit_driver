@@ -535,3 +535,17 @@ The local preparation script has not been executed against the actual
 scope; no signed hashes, local baseline verification, installation or
 hardware test yet. Retain the exact downloaded artifact locally rather
 than rebuild after expiration; a fresh build can have a different hash.
+
+### Permanent test-only pre-release
+
+The owner requested permanent, explicitly labeled test candidates. Publication
+run 46757137364 retrieved the original CI ZIP, independently verified its
+SHA-256 and all three contained files, and uploaded the unmodified archive.
+GitHub release metadata confirms prerelease=true, draft=false, not Latest;
+asset digest matches the original CI archive. No rebuild or signing.
+Tag test-oem100-ram-dma32-0.2026.1201.1 targets the validated driver revision fff6801.
+Release: https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/releases/tag/test-oem100-ram-dma32-0.2026.1201.1
+Direct download: https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/releases/download/test-oem100-ram-dma32-0.2026.1201.1/oem100-candidate1-unsigned.zip
+Local compilation is possible, but any locally rebuilt SYS is a different
+binary identity until independently hashed and recorded. Prefer the frozen
+artifact for candidate 1, with local signing and baseline verification only.
