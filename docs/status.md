@@ -26,15 +26,15 @@ hardware tests require separate owner approval.
 | M0 source basis | PASS: branch created at accepted pin, mandatory docs copied before code |
 | M1 architecture | Explicit v3 map/flush selected; normal retirement compatibility premise awaiting owner decision |
 | M2 implementation | Mapped MAM/MTT runtime integrated with physical completion and rundown; normal retirement gate defaults off |
-| M3 offline validation | 94 mapping, 17 layout, 39 completion, 2 interleavings and 5000 race iterations PASS; first WDK compile/link PASS at bc9c7ff; latest source fff6801 compile review pending |
+| M3 offline validation | 94 mapping, 17 layout, 39 completion, 2 interleavings and 5000 race iterations PASS; WDK compile/link PASS at fff6801, both policy modes, 0 warnings / 0 errors |
 | M4 practical 2 GiB | Not authorized or performed |
 | M5 practical 8 GiB | Not authorized or performed |
 
 CI run: https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/actions/runs/46717396790
 All five host/source jobs successful. WDK compile review at fff6801:
 https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/actions/runs/46717396846
-Earlier bc9c7ff compiled and linked both retirement modes; no signed or
-published test package, no installation, RAM, BCD or hardware action.
+Both policy modes compiled and linked at fff6801, 0 warnings and 0 errors.
+No signed or published test package, no installation, RAM, BCD or hardware action.
 
 Current technical decisions, test identities and blockers:
 [RAM/DMA compatibility](oem100-ram-dma-compatibility.md).

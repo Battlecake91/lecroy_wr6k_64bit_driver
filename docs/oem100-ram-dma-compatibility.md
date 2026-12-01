@@ -420,9 +420,16 @@ Offline validation at bc9c7ff:
   Linux and Windows, completion 39/39, deterministic interleavings
   2/2 and 5000/5000 race iterations, source checks PASS.
 - Current integration revision fff6801: host/source CI run 46717396790
-  has all five jobs SUCCESS. WDK CI run 46717396846 is the authoritative
-  compile review for that exact revision. Record the final result
-  separately after verifying its logs. No package is published or signed.
+  has all five jobs SUCCESS. WDK CI run 46717396846 is the authoritative compile review for that exact
+  revision. Both Release x64 policy modes PASS with 0 warnings and 0 errors.
+  The CI job log records the unsigned review-only SYS outputs:
+  policy 0, 63,488 bytes, SHA-256
+  44CD891BA2B2F61A4FF72BA689C990494AC85183A33C50923A6630B56E868F6B;
+  policy 1, 64,512 bytes, SHA-256
+  D199192161D921934AAB29E04F88B35422F2E0BE5FF3A6C776A6953F078DB46D.
+  Host logs confirm 94/94 mapping, 17/17 layout on both platforms,
+  39/39 completion, 2/2 interleavings, 5000/5000 race iterations and
+  all four source-check groups PASS. No package is published or signed.
 
 ### Explicit pre-functional-test decision
 
