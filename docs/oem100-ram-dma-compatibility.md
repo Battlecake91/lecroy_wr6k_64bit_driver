@@ -780,3 +780,36 @@ before installing/reproducing. Preserve original September board command
 sequences and current candidate identity; no guessed capacity limit,
 timeout increase, forced abort, PFN fallback or new architecture.
 No code change or new hardware action performed for this analysis.
+
+
+### Diagnostic-only increment after failed 8 GiB regression
+
+The owner listed the trace-captures directory; its newest files date
+to September 29, not the December 1 failing run. This does not exclude
+existing captures in other directories. No current kernel status has
+been recovered.
+
+Commit 0fe524ceab41c5adfa8d1adad05d9528e41acea4 adds only trace statements
+to DmaSyncStage.c, DmaRuntime.c and Ioctl.c, plus a host-test-only trace
+stub. Removing the inserted lines marked DMA_DIAG reproduces each
+candidate-1 C source exactly (verified before commit). No register
+operations, transfer policy, resource limits, descriptor encoding,
+timeouts, completion qualification or quarantine decisions changed.
+Existing runtime trace infrastructure is used. Mapping info, allocation,
+mapped length and SG count, encoding slots, finish phase and flush/release
+status are logged for requests at least 3 MiB and relevant failures at
+any size. The 3 MiB predicate controls logging only, not DMA admission.
+Additional traces report legacy MAM extent mismatch and preparation
+failure. No raw PFNs or new addresses are logged by these statements.
+The existing general IOCTL trace may contain sensitive local data;
+keep raw captures private. Logging can affect timing; the build is
+diagnostic, not a fix. Small successful transfers do not get the new
+verbose mapping summary.
+
+Offline validation triggered: WDK run 46766254700 and host/source run
+46766254708. No signed package, installation or additional hardware
+reproduction. Candidate 1 remains frozen. Before a separately approved
+diagnostic reproduction, ensure a known cold-boot state and working
+private capture before XStream starts; stop at the first new error,
+do not reopen/rebind after possible uncertain DMA. A future candidate
+must be labeled diagnostic-only and independently hash-pinned.

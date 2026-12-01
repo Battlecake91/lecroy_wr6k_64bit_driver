@@ -55,3 +55,9 @@ stage; no speculative register or DMA limit changes. See canonical DMA
 compatibility document for the precise premise and risks.
 
 Public test-only pre-release: https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/releases/tag/test-oem100-ram-dma32-0.2026.1201.1
+
+Diagnostic-only increment after M5 FAIL: 0fe524c adds DMA-DIAG messages
+without changing transfer logic. Owner's trace-captures listing contains
+only September files; current kernel evidence unavailable there. Offline
+review runs 46766254700 (WDK), 46766254708 (host/source). No new
+package, install or live reproduction authorized.
