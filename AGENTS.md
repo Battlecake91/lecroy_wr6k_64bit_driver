@@ -11,6 +11,7 @@ It is not a project history, changelog, investigation log, or handoff archive.
 - Repository documentation, code, comments, commit messages, and public-facing text are in English.
 - The repository is public. Do not commit proprietary LeCroy binaries, private traces, license data, raw Dallas EEPROM images, secrets, or other non-public artifacts.
 - New durable technical findings must be recorded in the appropriate canonical repository documentation.
+- Open a pull request only for a larger, self-contained step, not for every commit or small change. Collect commits on the working branch until then. Branch and merge-approval rules stay unchanged.
 
 ## 2. Project goal
 
