@@ -142,13 +142,16 @@ programming during live acquisition risks stale
 full-DWORD writes across shared GPIO state.
 **Both writer IOCTLs remain intentionally absent**
 from x64. Licensed Dallas WRITE `0x00223088` is
-also absent. Coverage remains **24/27 represented,
-one gated**, and no source/build/scope regression
+also absent. At that point coverage was **24/27 represented,
+one gated** (superseded by the 25/27 source count above), and no source/build/scope regression
 change is implied by static Ghidra exports.
 See [original 43-register architecture and writer
 ABI](original-register-list-and-write-abi.md).
 
-## Current native x64 coverage snapshot (2026-09-30)
+## Historical native x64 coverage snapshot (2026-09-30)
+
+Superseded: `main` and this branch now also contain `0x0022303C`, so the count
+is 25/27. The branch `feature/oem100-ram-dma32` lacks that case and stays at 24/27.
 
 The captured original x86 build identifies **27 top-level IOCTL dispatch
 values** (26 buffered, one METHOD_NEITHER). The newly source-implemented `0xCFDC2400` pending-control case
@@ -318,8 +321,9 @@ the consumer cannot exclude direct `134a`-based or indirect
 writes. The Ghidra targets now cover overlapping byte/WORD/DWORD
 start offsets for both representations, nearby LEA bases and the
 dispatch wrapper. These **new target results are pending a PC Ghidra
-run**; the producer and synchronization remain unknown.
-See [focused source evidence and follow-up](
+run**; the producer and synchronization were unknown at that time.
+**Superseded:** the producer is the original ISR `FUN_000108D6`; see the
+snapshot section above. See [focused source evidence and follow-up](
 cfdc2194-status-latch-investigation.md). No native
 `CFDC2194` implementation should be added from guesses.
 
@@ -641,8 +645,9 @@ events immediately, and keeps device-level references for later interrupt/contro
 signaling. The x64 compatibility driver now reproduces this behaviour using
 `ULongToHandle` so the 12-byte WOW64 ABI remains byte-for-byte compatible.
 
-`0x00222400` does not appear in the captured 2008 S65 dispatch tree and is
-therefore intentionally left unsupported until evidence proves otherwise.
+`0x00222400` does not appear in the captured 2008 S65 dispatch tree. A live
+capture of the original driver shows XStream probing it with a successful
+result, so the x64 driver returns `STATUS_SUCCESS` with `Information = 0`.
 
 
 ### 0x00222C00: millisecond delay
@@ -651,6 +656,12 @@ The original handler reads a DWORD millisecond count from the first four input
 bytes and accepts an optional fifth control byte. Internally it converts the
 millisecond value to a negative 100-ns relative interval and calls
 `KeDelayExecutionThread(KernelMode, FALSE, ...)`.
+
+Two details of `FUN_0001557C` differ from the x64 implementation. The original
+skips the delay when its helper is disabled, or when both the flag set by
+`0x00222C04` and the optional fifth byte are zero (`0x15587..0x15594`). It also
+multiplies in 32 bits (`0x15599`), so it never waits longer than about 215 s.
+The x64 driver always delays and accepts the full 32-bit millisecond range.
 
 The legacy helper also toggles an auxiliary hardware register around the delay.
 The x64 compatibility implementation intentionally reproduces only the
@@ -2096,7 +2107,7 @@ Confirmed direct branches:
 - `0xCFDC2400` -> `0x13A2E`
 - `0xCFDD219F` -> `0x141F8`
 
-Unrecognized IOCTLs fall through to a logging path and are completed with `STATUS_INVALID_PARAMETER (0xC000000D)` and zero information.
+Unrecognized IOCTLs fall through to a logging path that stores `STATUS_INVALID_PARAMETER (0xC000000D)` and zero information. The final completion then overwrites the status with `STATUS_SUCCESS`; see the unknown-IOCTL note near the top of this document.
 
 ### Common DeviceControl completion
 
@@ -2696,6 +2707,15 @@ trailing result DWORD that it later writes directly. Both behaviours must be
 replaced with explicit WOW64-aware capture, overflow-safe size validation, and
 full output probing in the x64 driver.
 
+**Confirmed at runtime on 2026-12-30.** XStream 8.5.1.1 uses this request to read
+samples in roll mode, one request per MAMSEQ channel after each roll interrupt. Example with
+one channel, MAMSEQ channel 2, 192 bytes per unit and one unit, output length 196:
+
+```text
+01 01 02 C0000000 01000000
+```
+
+All recorded requests had `channel_count` 1 and pair marker 1.
 
 ## Runtime XStream startup packet set
 

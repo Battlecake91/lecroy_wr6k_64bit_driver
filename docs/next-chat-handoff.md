@@ -9,15 +9,15 @@ The user completed second-stage Ghidra function recovery, pushed in
 - Current Ghidra inventory: **527 internal functions**, **87 external**
   function-manager entries (614 inclusive). All 527 have a
   [semantic function-map entry](legacy-driver-function-map.md).
-- `CODE_COVERAGE.txt`: 48,086 decoded bytes owned, **22 bytes
-  unowned (12 instructions)**, split into just three
+- `CODE_COVERAGE.txt`: 48,086 decoded bytes owned, **25 bytes
+  unowned (13 instructions)**, split into just three
   exception-handler/filter clusters:
-  `0x18067..0x1806D`, `0x180BD..0x180C0`,
+  `0x18067..0x1806D`, `0x180BD..0x180C3`,
   `0x1814C..0x18156`. These are compiler SEH landing
   paths, not independent normal functions.
 - `EXECUTABLE_BYTE_CLASSIFICATION.txt`: 54,528 executable
-  memory-block bytes, 48,108 decoded instruction bytes,
-  5,377 defined data bytes, **1,043 undefined bytes**.
+  memory-block bytes, 48,111 decoded instruction bytes,
+  5,377 defined data bytes, **1,040 undefined bytes**.
 - Undefined bytes: 423 ranges. Prefix/byte-pattern triage
   identifies 282 `CC` bytes, 281 zeros, 458 embedded
   text/constants, 19 mixed `CC` + literal 0x0A and
@@ -376,8 +376,8 @@ Current source behavior:
 - the original x86 unchecked `pointerTable[index]` behavior is intentionally
   not reproduced.
 
-Source-side top-level coverage is now **25/27 functionally represented plus one
-deliberately gated = 26/27 native cases**. The only original top-level values
+Source-side top-level coverage is now **25/27 native cases, including one
+deliberately gated**. The only original top-level values
 still absent are Dallas WRITE `0x00223088` and serial FPGA/GPIO writer
 `0xCFDC2130`.
 
