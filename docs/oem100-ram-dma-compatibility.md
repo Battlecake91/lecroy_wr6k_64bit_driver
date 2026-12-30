@@ -1415,6 +1415,10 @@ bound package.
 | Transfer ownership and access test on the scope | PASS, identical to 0.2026.1230.9 |
 | Native XStream suite | 21 PASS, 0 FAIL, 1 SKIP |
 | Recorded XStream requests | 22385, none failed |
+| PC restart after an XStream session, 23:48 | clean shutdown, no bug check, driver loaded at boot |
+| After the PC restart: hardware batch before and after XStream | 11/11 PASS |
+| After the PC restart: native XStream suite | 21 PASS, 0 FAIL, 1 SKIP |
+| After the PC restart: recorded XStream requests | 26010, none failed |
 
 The register write during a real shutdown cannot be observed: no log survives that
 phase, and INTEN does not read back.

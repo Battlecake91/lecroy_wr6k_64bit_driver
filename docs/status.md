@@ -118,7 +118,7 @@ pool. Hardware batch 11/11, sweep 24/24, native XStream suite 14 PASS, 0 FAIL,
 
 **Installed now:** oem125.inf / 0.2026.1230.10, source `c151d4b`. It masks the board
 interrupts on shutdown and is built with stack checks (R14). Hardware batch 11/11,
-native suite 21 PASS, 0 FAIL, 1 SKIP.
+native suite 21 PASS, 0 FAIL, 1 SKIP, with the same results after a PC restart at 23:48.
 
 **Before that:** oem124.inf / 0.2026.1230.9, source `7e5271e`. It delivers a transfer
 that completes together with a board error, as the original does (R5), with the same
