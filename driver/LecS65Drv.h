@@ -358,6 +358,7 @@ NTSTATUS LecReadPciConfig(
 
 NTSTATUS LecConnectInterrupt(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
 VOID LecDisconnectInterrupt(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
+VOID LecMaskHardwareInterrupts(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
 BOOLEAN LecInterruptService(_In_ PKINTERRUPT Interrupt, _In_ PVOID Context);
 VOID LecInterruptDpc(
     _In_ PKDPC Dpc,

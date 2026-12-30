@@ -847,14 +847,13 @@ LecMaskInterruptsSynchronized(
 }
 
 /*
- * The original writes INTEN = 0 before it removes the device. Without this
+ * The original writes INTEN = 0 before it removes or powers down the device. Without this
  * write a source that is still enabled can hold the level-triggered line after
  * the handler was disconnected. It masks interrupts only and does not stop DMA.
  *
  * IOCTLs are drained, so nothing enables a source again. A device that is gone
  * or powered down is not touched.
  */
-static
 VOID
 LecMaskHardwareInterrupts(
     _Inout_ PLECS65_DEVICE_EXTENSION DevExt

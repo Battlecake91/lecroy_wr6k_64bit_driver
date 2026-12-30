@@ -690,6 +690,28 @@ LecS65Pnp(
     }
 }
 
+/*
+ * The driver is no power policy owner and never requests a device power IRP.
+ * Windows therefore announces a shutdown or restart only as a system state.
+ * Sleep is not handled: the board would have to be initialized again.
+ */
+static
+BOOLEAN
+LecIsPowerDown(
+    _In_ const IO_STACK_LOCATION* Stack
+    )
+{
+    if (Stack->MinorFunction != IRP_MN_SET_POWER) {
+        return FALSE;
+    }
+
+    if (Stack->Parameters.Power.Type == DevicePowerState) {
+        return Stack->Parameters.Power.State.DeviceState != PowerDeviceD0;
+    }
+
+    return Stack->Parameters.Power.State.SystemState == PowerSystemShutdown;
+}
+
 NTSTATUS
 LecS65Power(
     _In_ PDEVICE_OBJECT DeviceObject,
@@ -713,12 +735,11 @@ LecS65Power(
         stack->Parameters.Power.Type,
         stack->Parameters.Power.State.SystemState);
 
-    /* This scoped candidate does not qualify resume. Drain before a
-     * device power-down; only a subsequent START may reopen admission. */
-    if (stack->MinorFunction == IRP_MN_SET_POWER &&
-        stack->Parameters.Power.Type == DevicePowerState &&
-        stack->Parameters.Power.State.DeviceState != PowerDeviceD0) {
+    /* This scoped candidate does not qualify resume. Drain and mask the board
+     * before a power-down; only a subsequent START may reopen admission. */
+    if (LecIsPowerDown(stack)) {
         LecCloseIoAdmission(devExt);
+        LecMaskHardwareInterrupts(devExt);
         InterlockedExchange(&devExt->DmaHardwareUnavailable, 1);
     }
     PoStartNextPowerIrp(Irp);
