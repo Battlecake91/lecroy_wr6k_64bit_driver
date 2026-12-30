@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Build and run a host test against functions extracted from driver/Ioctl.c.
+  Build and run a host test against functions extracted from a driver source.
 .DESCRIPTION
   The test includes the generated extracted.inc, so it runs the driver's own code
   and not a copy. Function order must satisfy C declaration order.
@@ -8,7 +8,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$Name,
-    [Parameter(Mandatory=$true)][string[]]$Functions
+    [Parameter(Mandatory=$true)][string[]]$Functions,
+    [string]$SourceFile = "Ioctl.c"
 )
 
 Set-StrictMode -Version Latest
@@ -19,9 +20,9 @@ $outDir = Join-Path $PSScriptRoot "build\$Name"
 $exe = Join-Path $outDir "$Name.exe"
 New-Item -Path $outDir -ItemType Directory -Force | Out-Null
 
-$source = [IO.File]::ReadAllText((Join-Path $repo "driver\Ioctl.c")).Replace("`r`n", "`n")
+$source = [IO.File]::ReadAllText((Join-Path $repo "driver\$SourceFile")).Replace("`r`n", "`n")
 $extracted = foreach ($function in $Functions) {
-    $match = [regex]::Matches($source, "(?ms)^static\n[A-Z]+\n$function\(\n.*?^\}\n")
+    $match = [regex]::Matches($source, "(?ms)^(?:static\n)?[A-Z0-9_]+\n$function\(\n.*?^\}\n")
     if ($match.Count -ne 1) { throw "Expected one definition of $function, found $($match.Count)." }
     $match[0].Value
 }

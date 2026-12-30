@@ -12,6 +12,7 @@
 
 typedef LONG NTSTATUS;
 typedef char KPROCESSOR_MODE;
+typedef void* PFILE_OBJECT;
 #define KernelMode 0
 #define UserMode 1
 #define NT_SUCCESS(s) ((NTSTATUS)(s) >= 0)
@@ -39,8 +40,8 @@ static LECS65_DEVICE_EXTENSION Dev;
 static LECS65_TRANSFER Fake;
 static char Log[2048];
 static int Registered, MutexDepth, Checks, Failures;
-static int StealToken, ProtectOutput;
-static NTSTATUS WaitResult, PrepareResult, StaleResult;
+static int StealToken, ProtectOutput, Pinned, PinDepth, PinErrors;
+static NTSTATUS WaitResult, PrepareResult, StaleResult, PinResult;
 
 static void Note(const char* format, ...)
 {
@@ -55,9 +56,9 @@ static ULONG Where(const volatile void* p)
 static ULONG HostRead(volatile ULONG* p) { Note("r%04lX ", Where(p)); return *p; }
 static void HostWrite(volatile ULONG* p, ULONG v) { Note("w%04lX=%lX ", Where(p), v); *p = v; }
 
-static NTSTATUS LecRegisterTransfer(PLECS65_DEVICE_EXTENSION d, PVOID user, ULONG total, KPROCESSOR_MODE mode, PULONG token)
+static NTSTATUS LecRegisterTransfer(PLECS65_DEVICE_EXTENSION d, void* file, PVOID user, ULONG total, KPROCESSOR_MODE mode, PULONG token)
 {
-    (void)d; (void)mode;
+    (void)d; (void)mode; (void)file;
     if (((total - 4) & 3) != 0) return STATUS_DATATYPE_MISALIGNMENT;
     memset(&Fake, 0, sizeof(Fake));
     Fake.Token = *token = 7; Fake.DataBytes = total - 4;
@@ -76,6 +77,18 @@ static NTSTATUS LecUnregisterTransfer(PLECS65_DEVICE_EXTENSION d, ULONG token, H
     if (MutexDepth != 0 || d->CurrentTransfer == &Fake || token != Fake.Token) return STATUS_DEVICE_BUSY;
     Registered--;
     return STATUS_SUCCESS;
+}
+/* The pages must be pinned under the mutex and for the whole run only. */
+static NTSTATUS LecPinTransfer(PLECS65_TRANSFER t)
+{
+    if (t != &Fake || MutexDepth != 1 || PinDepth != 0) PinErrors++;
+    if (!NT_SUCCESS(PinResult)) return PinResult;
+    PinDepth++; Pinned++; return STATUS_SUCCESS;
+}
+static void LecUnpinTransfer(PLECS65_TRANSFER t)
+{
+    if (t != &Fake || MutexDepth != 1 || PinDepth != 1 || Dev.CurrentTransfer != NULL) PinErrors++;
+    PinDepth--;
 }
 static NTSTATUS LecDmaPrepareTransfer(PLECS65_DEVICE_EXTENSION d, PLECS65_TRANSFER t)
 {
@@ -144,8 +157,8 @@ static void Reset(void)
     Dev.Bar[0] = Bar0; Dev.Bar[1] = Bar1; Dev.BarLength[0] = Dev.BarLength[1] = 0x1000;
     Dev.Started = TRUE; Dev.InterruptEnableShadow = 0x1A; *(ULONG*)(Bar1 + 0xC4) = 0x10001UL;
     memset(&Fake, 0, sizeof(Fake));
-    Registered = MutexDepth = StealToken = ProtectOutput = 0; Log[0] = 0;
-    WaitResult = PrepareResult = StaleResult = STATUS_SUCCESS;
+    Registered = MutexDepth = StealToken = ProtectOutput = Pinned = PinDepth = 0; Log[0] = 0;
+    WaitResult = PrepareResult = StaleResult = PinResult = STATUS_SUCCESS;
 }
 
 /* Exact requests of XStream 8.5.1.1 in roll mode. */
@@ -157,14 +170,14 @@ static ULONG_PTR Info;
 static NTSTATUS Neither(const void* in, ULONG inLen, void* out, ULONG outLen)
 {
     Info = 0xDEAD; memset(Out, 0xCC, sizeof(Out));
-    return LecIoctlAcquireNeitherOneChannel(&Dev, (PVOID)in, inLen, out, outLen, UserMode, &Info);
+    return LecIoctlAcquireNeitherOneChannel(&Dev, NULL, (PVOID)in, inLen, out, outLen, UserMode, &Info);
 }
 static int Filled(ULONG bytes)
 {
     ULONG i; for (i = 0; i < bytes; i++) if (Out[i] != 0x5A) return 0;
     return *(ULONG*)(Out + bytes) == bytes && Out[bytes + 4] == 0xCC;
 }
-static int Balanced(void) { return Registered == 0 && MutexDepth == 0 && Dev.CurrentTransfer == NULL; }
+static int Balanced(void) { return PinDepth == 0 && PinErrors == 0 && Registered == 0 && MutexDepth == 0 && Dev.CurrentTransfer == NULL; }
 
 static void Rejects(UCHAR count, UCHAR marker, UCHAR channel, ULONG unit, ULONG launches, ULONG outLen, NTSTATUS want, const char* name)
 {
@@ -188,21 +201,28 @@ int main(void)
     Log[0] = 0; s = Neither(TwoUnits, 11, Out, 388);
     Check(s == 0 && Info == 388 && Filled(384) && Balanced() && strcmp(Log, roll2) == 0, "two units: MAMRGO 2, unchanged MAMSEQ is not rewritten");
 
-    Reset(); LecRegisterTransfer(&Dev, NULL, 0x804, UserMode, &token); memcpy(sys, buffered, 15); Info = 0;
+    Reset(); LecRegisterTransfer(&Dev, NULL, NULL, 0x804, UserMode, &token); memcpy(sys, buffered, 15); Info = 0;
     s = LecIoctlAcquireBufferedOneChannel(&Dev, sys, 15, 4, &Info);
     Check(s == 0 && Info == 4 && *(ULONG*)sys == 0x800 && MutexDepth == 0 && strcmp(Log, full) == 0, "CFDC2138 keeps its complete setup sequence");
-    Reset(); LecRegisterTransfer(&Dev, NULL, 0x804, UserMode, &token); memcpy(sys, buffered, 15); Info = 0; PrepareResult = STATUS_INSUFFICIENT_RESOURCES;
+    Reset(); LecRegisterTransfer(&Dev, NULL, NULL, 0x804, UserMode, &token); memcpy(sys, buffered, 15); Info = 0; PrepareResult = STATUS_INSUFFICIENT_RESOURCES;
     s = LecIoctlAcquireBufferedOneChannel(&Dev, sys, 15, 4, &Info);
     Check(s == STATUS_INSUFFICIENT_RESOURCES && Info == 0 && MutexDepth == 0 && strcmp(Log, "prepare ") == 0, "CFDC2138 prepare failure leaves the hardware untouched");
-    Reset(); LecRegisterTransfer(&Dev, NULL, 0x804, UserMode, &token); memcpy(sys, buffered, 15); Info = 0; WaitResult = STATUS_TIMEOUT;
+    Reset(); LecRegisterTransfer(&Dev, NULL, NULL, 0x804, UserMode, &token); memcpy(sys, buffered, 15); Info = 0; WaitResult = STATUS_TIMEOUT;
     s = LecIoctlAcquireBufferedOneChannel(&Dev, sys, 15, 4, &Info);
     Check(s == STATUS_IO_TIMEOUT && Info == 4 && *(ULONG*)sys == 0x800 && MutexDepth == 0, "CFDC2138 timeout keeps its legacy size report");
 
+    Check(PinDepth == 0 && Pinned == 1 && PinErrors == 0, "CFDC2138 unpins the pages after a timeout");
+    Reset(); LecRegisterTransfer(&Dev, NULL, NULL, 0x804, UserMode, &token); memcpy(sys, buffered, 15); Info = 0; PinResult = STATUS_ACCESS_VIOLATION;
+    s = LecIoctlAcquireBufferedOneChannel(&Dev, sys, 15, 4, &Info);
+    Check(s == STATUS_ACCESS_VIOLATION && Info == 0 && MutexDepth == 0 && PinDepth == 0 && Log[0] == 0, "CFDC2138 with a buffer that is gone leaves the hardware untouched");
+    Reset(); PinResult = STATUS_ACCESS_VIOLATION;
+    Check(Neither(OneUnit, 11, Out, 196) == STATUS_ACCESS_VIOLATION && Info == 0 && Log[0] == 0 && Balanced(), "CFDD219F with a buffer that is gone leaves the hardware untouched");
+
     /* MTT shares the launch rules. Its register sequence is only checked here, not on the scope. */
-    Reset(); LecRegisterTransfer(&Dev, NULL, 0x804, UserMode, &token);
+    Reset(); LecRegisterTransfer(&Dev, NULL, NULL, 0x804, UserMode, &token);
     Check(LecExecuteLegacyMttTransferLocked(&Dev, &Fake, 3) == 0 && Dev.CurrentTransfer == NULL &&
         strcmp(Log, "prepare w0040=11110000 w0044=200 stale0080,0048 select inten=1B go0048,1084=3 wait inten=1A deselect finish") == 0, "MTT launch sequence");
-    Reset(); LecRegisterTransfer(&Dev, NULL, 0x804, UserMode, &token); StaleResult = STATUS_DEVICE_BUSY;
+    Reset(); LecRegisterTransfer(&Dev, NULL, NULL, 0x804, UserMode, &token); StaleResult = STATUS_DEVICE_BUSY;
     Check(LecExecuteLegacyMttTransferLocked(&Dev, &Fake, 3) == STATUS_DEVICE_BUSY && Dev.CurrentTransfer == NULL &&
         strcmp(Log, "prepare w0040=11110000 w0044=200 stale0080,0048 finish") == 0, "MTT: latched completion bit stops the request before INTEN and GO");
 

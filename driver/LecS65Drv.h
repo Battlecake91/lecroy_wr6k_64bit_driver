@@ -207,10 +207,12 @@ typedef struct _LECS65_TRANSFER {
     LIST_ENTRY Link;
     ULONG Token;
     HANDLE OwnerProcessId;
+    PFILE_OBJECT OwnerFile; /* its last close releases the transfer */
     PVOID UserBuffer;
+    KPROCESSOR_MODE AccessMode;
     ULONG TotalBytes;
     ULONG DataBytes;
-    PMDL SourceMdlChain;
+    PMDL SourceMdlChain; /* pinned pages, only while a request runs */
     ULONG DescriptorTablePhysical;
     ULONG TotalDwords;
     KEVENT CompletionEvent;
@@ -319,6 +321,8 @@ DRIVER_ADD_DEVICE LecS65AddDevice;
 
 _Dispatch_type_(IRP_MJ_CREATE)
 DRIVER_DISPATCH LecS65Create;
+_Dispatch_type_(IRP_MJ_CLEANUP)
+DRIVER_DISPATCH LecS65Cleanup;
 _Dispatch_type_(IRP_MJ_CLOSE)
 DRIVER_DISPATCH LecS65Close;
 _Dispatch_type_(IRP_MJ_DEVICE_CONTROL)
@@ -371,6 +375,7 @@ NTSTATUS LecInjectLegacyPendingAndDispatch(
 
 NTSTATUS LecRegisterTransfer(
     _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
+    _In_opt_ PFILE_OBJECT OwnerFile,
     _In_ PVOID UserBuffer,
     _In_ ULONG TotalBytes,
     _In_ KPROCESSOR_MODE AccessMode,
@@ -379,9 +384,12 @@ NTSTATUS LecUnregisterTransfer(
     _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
     _In_ ULONG Token,
     _In_ HANDLE OwnerProcessId);
-VOID LecReleaseTransfersForProcess(
+VOID LecReleaseTransfersForFile(
     _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
-    _In_ HANDLE OwnerProcessId);
+    _In_ PFILE_OBJECT OwnerFile);
+/* TransferMutex held, in a thread of the owning process. */
+NTSTATUS LecPinTransfer(_Inout_ PLECS65_TRANSFER Transfer);
+VOID LecUnpinTransfer(_Inout_ PLECS65_TRANSFER Transfer);
 VOID LecReleaseAllTransfers(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
 PLECS65_TRANSFER LecFindTransferOwned(
     _Inout_ PLECS65_DEVICE_EXTENSION DevExt,

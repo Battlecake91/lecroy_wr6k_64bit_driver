@@ -101,9 +101,41 @@ LecBuildSourceMdlChain(
     return STATUS_SUCCESS;
 }
 
+/*
+ * Pin the caller pages for one request. Token lookup only finds transfers of the
+ * calling process, so this runs in the address space of the buffer. No page stays
+ * locked between requests. A handle that outlives its process, for example a
+ * duplicate in another process, therefore cannot keep pages of that process.
+ */
+NTSTATUS
+LecPinTransfer(
+    _Inout_ PLECS65_TRANSFER Transfer
+    )
+{
+    if (Transfer->SourceMdlChain != NULL) {
+        return STATUS_INVALID_DEVICE_STATE;
+    }
+
+    return LecBuildSourceMdlChain(
+        Transfer->UserBuffer,
+        Transfer->DataBytes,
+        Transfer->AccessMode,
+        &Transfer->SourceMdlChain);
+}
+
+VOID
+LecUnpinTransfer(
+    _Inout_ PLECS65_TRANSFER Transfer
+    )
+{
+    LecFreeMdlChain(Transfer->SourceMdlChain);
+    Transfer->SourceMdlChain = NULL;
+}
+
 NTSTATUS
 LecRegisterTransfer(
     _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
+    _In_opt_ PFILE_OBJECT OwnerFile,
     _In_ PVOID UserBuffer,
     _In_ ULONG TotalBytes,
     _In_ KPROCESSOR_MODE AccessMode,
@@ -111,8 +143,10 @@ LecRegisterTransfer(
     )
 {
     PLECS65_TRANSFER transfer;
+    PMDL probe;
     NTSTATUS status;
     ULONG dataBytes;
+    ULONG token;
 
     if (Token == NULL ||
         UserBuffer == NULL ||
@@ -126,6 +160,18 @@ LecRegisterTransfer(
         return STATUS_DATATYPE_MISALIGNMENT;
     }
 
+    /* An unusable buffer fails here, as in the original. The pages are locked
+     * again only for the request that uses them. */
+    status = LecBuildSourceMdlChain(
+        UserBuffer,
+        dataBytes,
+        AccessMode,
+        &probe);
+    if (!NT_SUCCESS(status)) {
+        return status;
+    }
+    LecFreeMdlChain(probe);
+
     transfer = (PLECS65_TRANSFER)ExAllocatePool2(
         POOL_FLAG_NON_PAGED,
         sizeof(*transfer),
@@ -136,9 +182,12 @@ LecRegisterTransfer(
 
     RtlZeroMemory(transfer, sizeof(*transfer));
     transfer->OwnerProcessId = PsGetCurrentProcessId();
+    transfer->OwnerFile = OwnerFile;
     transfer->UserBuffer = UserBuffer;
+    transfer->AccessMode = AccessMode;
     transfer->TotalBytes = TotalBytes;
     transfer->DataBytes = dataBytes;
+    transfer->TotalDwords = dataBytes / sizeof(ULONG);
     KeInitializeEvent(
         &transfer->CompletionEvent,
         SynchronizationEvent,
@@ -162,43 +211,23 @@ LecRegisterTransfer(
         transfer->Token,
         transfer->OwnerProcessId) != NULL);
 
-    KeReleaseMutex(&DevExt->TransferMutex, FALSE);
-
-    status = LecBuildSourceMdlChain(
-        UserBuffer,
-        dataBytes,
-        AccessMode,
-        &transfer->SourceMdlChain);
-    if (!NT_SUCCESS(status)) {
-        LecFreeTransfer(transfer);
-        return status;
-    }
-
-    /* CFDC2124 owns pinned pages only. The serialized MAM/MTT request copies
-     * the registered data extent, excluding the trailer, through the DMA pool.
-     * The board never receives an address of these pages. */
-    transfer->TotalDwords = dataBytes / sizeof(ULONG);
-
-    KeWaitForSingleObject(
-        &DevExt->TransferMutex,
-        Executive,
-        KernelMode,
-        FALSE,
-        NULL);
+    /* The serialized MAM/MTT request copies the registered data extent,
+     * excluding the trailer, through the DMA pool. The board never receives an
+     * address of the caller pages. */
+    token = transfer->Token;
     InsertTailList(&DevExt->TransferList, &transfer->Link);
     KeReleaseMutex(&DevExt->TransferMutex, FALSE);
 
-    *Token = transfer->Token;
+    /* Another thread may release the transfer from here on. */
+    *Token = token;
 
     LecTrace(
-        "TRANSFER register: token=%lu pid=%p user=%p total=%lu data=%lu SGTA=0x%08lX IIMTC=%lu\n",
-        transfer->Token,
-        transfer->OwnerProcessId,
-        transfer->UserBuffer,
-        transfer->TotalBytes,
-        transfer->DataBytes,
-        transfer->DescriptorTablePhysical,
-        transfer->TotalDwords);
+        "TRANSFER register: token=%lu pid=%p user=%p total=%lu data=%lu\n",
+        token,
+        PsGetCurrentProcessId(),
+        UserBuffer,
+        TotalBytes,
+        dataBytes);
 
     return STATUS_SUCCESS;
 }
@@ -270,12 +299,23 @@ LecUnregisterTransfer(
     return STATUS_SUCCESS;
 }
 
+/*
+ * Release what was registered through one handle. Other handles of the same
+ * process keep their transfers. The original released all transfers of the
+ * process on every close.
+ */
 VOID
-LecReleaseTransfersForProcess(
+LecReleaseTransfersForFile(
     _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
-    _In_ HANDLE OwnerProcessId
+    _In_ PFILE_OBJECT OwnerFile
     )
 {
+    ULONG released = 0;
+
+    if (OwnerFile == NULL) {
+        return;
+    }
+
     for (;;) {
         PLECS65_TRANSFER transfer = NULL;
         PLIST_ENTRY link;
@@ -293,7 +333,7 @@ LecReleaseTransfersForProcess(
             PLECS65_TRANSFER candidate =
                 CONTAINING_RECORD(link, LECS65_TRANSFER, Link);
 
-            if (candidate->OwnerProcessId == OwnerProcessId &&
+            if (candidate->OwnerFile == OwnerFile &&
                 DevExt->CurrentTransfer != candidate) {
                 RemoveEntryList(link);
                 transfer = candidate;
@@ -308,6 +348,11 @@ LecReleaseTransfersForProcess(
         }
 
         LecFreeTransfer(transfer);
+        ++released;
+    }
+
+    if (released != 0) {
+        LecTrace("TRANSFER release: handle closed, count=%lu\n", released);
     }
 }
 
@@ -769,11 +814,71 @@ LecConnectInterrupt(
     return status;
 }
 
+static
+BOOLEAN
+LecMaskInterruptsSynchronized(
+    _In_ PVOID Context
+    )
+{
+    PLECS65_DEVICE_EXTENSION devExt = (PLECS65_DEVICE_EXTENSION)Context;
+
+    InterlockedExchange(
+        (volatile LONG*)&devExt->InterruptEnableShadow,
+        0);
+    WRITE_REGISTER_ULONG(
+        (volatile ULONG*)(devExt->Bar[0] + LECS65_BAR0_INTEN),
+        0UL);
+
+    /* The write is posted. Reading INTST forces it to the board, so the
+     * interrupt line is released before the handler is gone. */
+    (VOID)READ_REGISTER_ULONG(
+        (volatile ULONG*)(devExt->Bar[0] + LECS65_BAR0_INTST));
+    return TRUE;
+}
+
+/*
+ * The original writes INTEN = 0 before it removes the device. Without this
+ * write a source that is still enabled can hold the level-triggered line after
+ * the handler was disconnected. It masks interrupts only and does not stop DMA.
+ *
+ * IOCTLs are drained, so nothing enables a source again. A device that is gone
+ * or powered down is not touched.
+ */
+static
+VOID
+LecMaskHardwareInterrupts(
+    _Inout_ PLECS65_DEVICE_EXTENSION DevExt
+    )
+{
+    ULONG previous = DevExt->InterruptEnableShadow;
+
+    if (DevExt->Bar[0] == NULL ||
+        DevExt->BarLength[0] < LECS65_BAR0_INTEN + sizeof(ULONG) ||
+        DevExt->DmaHardwareUnavailable) {
+        return;
+    }
+
+    if (DevExt->InterruptConnected &&
+        DevExt->InterruptObject != NULL) {
+        (VOID)KeSynchronizeExecution(
+            DevExt->InterruptObject,
+            LecMaskInterruptsSynchronized,
+            DevExt);
+    }
+    else {
+        (VOID)LecMaskInterruptsSynchronized(DevExt);
+    }
+
+    LecTrace("IRQ masked: INTEN 0x%08lX -> 0\n", previous);
+}
+
 VOID
 LecDisconnectInterrupt(
     _Inout_ PLECS65_DEVICE_EXTENSION DevExt
     )
 {
+    LecMaskHardwareInterrupts(DevExt);
+
     if (DevExt->InterruptConnected &&
         DevExt->InterruptObject != NULL) {
         IoDisconnectInterrupt(DevExt->InterruptObject);

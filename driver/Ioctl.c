@@ -3148,10 +3148,14 @@ LecIoctlCfDc2110(
                         protocolStatus = 4;
                     }
                     else {
-                        hwStatus = LecExecuteLegacyMttTransferLocked(
-                            DevExt,
-                            transfer,
-                            launchUnits);
+                        hwStatus = LecPinTransfer(transfer);
+                        if (NT_SUCCESS(hwStatus)) {
+                            hwStatus = LecExecuteLegacyMttTransferLocked(
+                                DevExt,
+                                transfer,
+                                launchUnits);
+                            LecUnpinTransfer(transfer);
+                        }
                         if (DevExt->DmaUnknownActive) {
                             status = NT_SUCCESS(hwStatus) ? STATUS_IO_DEVICE_ERROR : hwStatus;
                             break;
@@ -3611,7 +3615,7 @@ LecRunMamTransferLocked(
     *ReportedBytes = 0;
 
     /*
-     * CFDC2124 pins the registered extent. Build its device-logical table
+     * The caller has pinned the registered extent. Build the device-logical table
      * before the first MAM setup write; never program CPU PFNs.
      */
     status = LecResolveRegister(DevExt, 1, 0x0C4, &gpioData);
@@ -3896,6 +3900,11 @@ LecIoctlAcquireBufferedOneChannel(
         goto Exit;
     }
 
+    status = LecPinTransfer(transfer);
+    if (!NT_SUCCESS(status)) {
+        goto Exit;
+    }
+
     /* FUN_00012D6A derives MAMRGO as bytes / min(bytes, 0x400). */
     status = LecRunMamTransferLocked(
         DevExt,
@@ -3905,6 +3914,7 @@ LecIoctlAcquireBufferedOneChannel(
         requestedBytes,
         requestedBytes / min(requestedBytes, 0x400UL),
         &reportedBytes);
+    LecUnpinTransfer(transfer);
 
     /*
      * Once legacy validation reaches FUN_00012D6A, the handler reports the
@@ -3941,6 +3951,7 @@ static
 NTSTATUS
 LecIoctlAcquireNeitherOneChannel(
     _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
+    _In_opt_ PFILE_OBJECT OwnerFile,
     _In_opt_ PVOID UserInput,
     _In_ ULONG InputLength,
     _Inout_opt_ PVOID UserOutput,
@@ -4002,6 +4013,7 @@ LecIoctlAcquireNeitherOneChannel(
 
     status = LecRegisterTransfer(
         DevExt,
+        OwnerFile,
         UserOutput,
         OutputLength,
         AccessMode,
@@ -4030,14 +4042,18 @@ LecIoctlAcquireNeitherOneChannel(
         status = STATUS_DEVICE_BUSY;
     }
     else {
-        status = LecRunMamTransferLocked(
-            DevExt,
-            transfer,
-            channel,
-            NULL,
-            dataBytes,
-            launchCount,
-            &reportedBytes);
+        status = LecPinTransfer(transfer);
+        if (NT_SUCCESS(status)) {
+            status = LecRunMamTransferLocked(
+                DevExt,
+                transfer,
+                channel,
+                NULL,
+                dataBytes,
+                launchCount,
+                &reportedBytes);
+            LecUnpinTransfer(transfer);
+        }
     }
 
     KeReleaseMutex(&DevExt->TransferMutex, FALSE);
@@ -4810,6 +4826,7 @@ LecS65DeviceControl(
 
             status = LecRegisterTransfer(
                 devExt,
+                stack->FileObject,
                 ULongToPtr(request[0]),
                 request[1],
                 Irp->RequestorMode,
@@ -4856,6 +4873,7 @@ LecS65DeviceControl(
     case LECS65_IOCTL_ACQUIRE_NEITHER:
         status = LecIoctlAcquireNeitherOneChannel(
             devExt,
+            stack->FileObject,
             type3InputBuffer,
             inputLength,
             Irp->UserBuffer,

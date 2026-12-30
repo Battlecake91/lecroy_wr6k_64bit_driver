@@ -96,6 +96,7 @@ DriverEntry(
     }
 
     DriverObject->MajorFunction[IRP_MJ_CREATE] = LecS65Create;
+    DriverObject->MajorFunction[IRP_MJ_CLEANUP] = LecS65Cleanup;
     DriverObject->MajorFunction[IRP_MJ_CLOSE] = LecS65Close;
     DriverObject->MajorFunction[IRP_MJ_DEVICE_CONTROL] = LecS65DeviceControl;
     DriverObject->MajorFunction[IRP_MJ_PNP] = LecS65Pnp;
@@ -311,6 +312,24 @@ LecS65Create(PDEVICE_OBJECT DeviceObject, PIRP Irp)
     return status;
 }
 
+/* The last handle to this file object is closed. Requests may still run. */
+NTSTATUS
+LecS65Cleanup(PDEVICE_OBJECT DeviceObject, PIRP Irp)
+{
+    PLECS65_DEVICE_EXTENSION devExt = DeviceObject->DeviceExtension;
+    NTSTATUS status = IoAcquireRemoveLock(&devExt->RemoveLock, Irp);
+    if (NT_SUCCESS(status)) {
+        LecReleaseTransfersForFile(devExt, IoGetCurrentIrpStackLocation(Irp)->FileObject);
+        IoReleaseRemoveLock(&devExt->RemoveLock, Irp);
+    }
+    Irp->IoStatus.Status = status;
+    Irp->IoStatus.Information = 0;
+    IoCompleteRequest(Irp, IO_NO_INCREMENT);
+    return status;
+}
+
+/* No request of this file object is left. Catches a registration that was
+ * still running during cleanup. */
 NTSTATUS
 LecS65Close(PDEVICE_OBJECT DeviceObject, PIRP Irp)
 {
@@ -319,7 +338,7 @@ LecS65Close(PDEVICE_OBJECT DeviceObject, PIRP Irp)
     if (NT_SUCCESS(status)) {
         LONGLONG count = InterlockedIncrement64(&devExt->CloseCount);
         LecTrace("CLOSE: pid=%p count=%lld\n", PsGetCurrentProcessId(), count);
-        LecReleaseTransfersForProcess(devExt, PsGetCurrentProcessId());
+        LecReleaseTransfersForFile(devExt, IoGetCurrentIrpStackLocation(Irp)->FileObject);
         IoReleaseRemoveLock(&devExt->RemoveLock, Irp);
     }
     Irp->IoStatus.Status = status;
