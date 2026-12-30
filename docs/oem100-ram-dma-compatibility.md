@@ -1175,3 +1175,40 @@ was written.
 | Recorded XStream requests | 20409, none failed |
 
 This was a restart, not a start after the scope had been switched off.
+
+### Known input signal (2026-12-30)
+
+Package 0.2026.1230.6. The scope's own calibration output (square wave, 0.7 V) was
+connected to C1 with a 10:1 probe. Every rising edge of a record was located and
+compared with an even grid. The record rates were chosen so that a lost, repeated or
+swapped 64 KiB block shifts the edges by a fraction of a period.
+
+| Record | Edges found / expected | Largest deviation from the grid |
+| --- | --- | --- |
+| 12 M samples, 50 MS/s, 1 kHz, three records | 239 / 240.0 each | 1.9 samples |
+| 12 M samples, 50 MS/s, 1 kHz, noise filter off, one record | 239 / 240.0 | 11.9 samples (0.024 % of a period) |
+| 12 M samples, 2.5 GS/s, 100 kHz, three records | 479 to 480 / 480.0 | 2.5 samples |
+| Roll 0.2 s/div, 250 Hz | 624 / 625.0 | 1.1 samples |
+| Roll 0.5 s/div, 250 Hz | 1249 / 1250.0 | 0.8 samples |
+| Roll 1 s/div, 250 Hz | 2499 / 2500.0 | 0.8 samples |
+
+One edge fewer than expected is normal, depending on where the record starts. The
+measured frequency was 999.99 Hz. The signal comes from the same instrument, so this
+does not prove the absolute accuracy of the timebase.
+
+**Voltage: not passed.** The native suite with `/vpp:0.7 /hz:1000` gave 18 PASS, 1 FAIL,
+1 SKIP. The failure is the C1 amplitude, 0.33 V instead of 0.7 V.
+
+- The level changed by itself. Repeated records with unchanged settings gave settled
+  steps from 0.16 V to 0.66 V, and an edge shape that changed from overshoot to a slow
+  rise. The best records span 0.685 V.
+- During 11 seconds of this drift the driver received the same 20 requests each second,
+  with no new payload. Switching coupling, range or bandwidth did not trigger a change.
+- This points to the analog side, most likely the probe contact. A fault in the C1 input
+  stage is not excluded. Repeat with a firm contact or a BNC cable.
+
+The roll records need the C1 setting "Enhanced resolution" at None. The scope was set to
++3 bits. This XStream noise filter reduces a 250 Hz signal to half its height at
+0.5 s/div and to almost nothing at 1 s/div. That is not a driver fault.
+
+All 12937 recorded requests of the suite run succeeded.
