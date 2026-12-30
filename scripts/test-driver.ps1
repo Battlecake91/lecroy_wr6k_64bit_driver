@@ -40,6 +40,10 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
+# Invoke-Step runs its body as a separate script block, which has its own
+# (empty) $PSBoundParameters. Keep the script-level table for forwarding.
+$runnerParameters = $PSBoundParameters
+
 $repo = Split-Path -Parent $PSScriptRoot
 $drySuite = Join-Path $repo "tests\dry\test-source-contracts.ps1"
 $hardwareSuite = Join-Path $PSScriptRoot "test-safe-ioctl-batch.ps1"
@@ -92,13 +96,13 @@ if ($Mode -eq "XStream" -or $Mode -eq "All") {
             ReadyTimeoutSeconds = $XStreamReadyTimeoutSeconds
         }
 
-        if ($PSBoundParameters.ContainsKey("ExpectedFrequencyHz")) {
+        if ($runnerParameters.ContainsKey("ExpectedFrequencyHz")) {
             $args.ExpectedFrequencyHz = $ExpectedFrequencyHz
         }
-        if ($PSBoundParameters.ContainsKey("ExpectedAmplitudeVpp")) {
+        if ($runnerParameters.ContainsKey("ExpectedAmplitudeVpp")) {
             $args.ExpectedAmplitudeVpp = $ExpectedAmplitudeVpp
         }
-        if ($PSBoundParameters.ContainsKey("ExpectedProbeName")) {
+        if ($runnerParameters.ContainsKey("ExpectedProbeName")) {
             $args.ExpectedProbeName = $ExpectedProbeName
         }
         if ($SkipXStreamControlChanges) {
