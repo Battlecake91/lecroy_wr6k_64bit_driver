@@ -10,8 +10,8 @@ Evidence for all items: [RAM/DMA compatibility](oem100-ram-dma-compatibility.md)
   driver-owned 16 MiB pool (`7cdfff8`, branch
   `feature/common-buffer-pool-20261230`). The 3,334,144-byte request
   completes with 8 GiB.
-- [ ] **Qualify the pool package further.** Voltage accuracy
-  with a steady input signal (timing is checked, see below), power-off start, Driver
+- [ ] **Qualify the pool package further.** Voltage against a
+  second instrument (within 3 % of the calibration output), power-off start, Driver
   Verifier, long run, MTT and the 2 GiB comparison. Add the new offline tests to the
   CI workflow.
 - [x] **Roll-mode control commands.** CFDC2110 family 0 opcode `0x91` and family 1

@@ -121,7 +121,7 @@ open the device and refuses raw register writes (R3, R7). Hardware batch 11/11, 
 suite including roll mode and 12 M samples 17 PASS, 0 FAIL, 3 SKIP. A PC restart at
 19:26 loaded the driver at boot, with the same results afterwards. With the scope's
 calibration signal, 12 M sample and roll records show no missing or repeated data.
-The voltage check is open: the signal level at the probe was not steady.
+The voltage is within 3 % of the calibration output, once the probe had firm contact.
 
 **Roll mode works:** 0.25 s/div to 1000 s/div, four channels, 4812 recorded readouts
 without a failure. Fast acquisition works afterwards without restarting XStream.

@@ -1196,7 +1196,7 @@ One edge fewer than expected is normal, depending on where the record starts. Th
 measured frequency was 999.99 Hz. The signal comes from the same instrument, so this
 does not prove the absolute accuracy of the timebase.
 
-**Voltage: not passed.** The native suite with `/vpp:0.7 /hz:1000` gave 18 PASS, 1 FAIL,
+**Voltage, first attempt: not passed.** The native suite with `/vpp:0.7 /hz:1000` gave 18 PASS, 1 FAIL,
 1 SKIP. The failure is the C1 amplitude, 0.33 V instead of 0.7 V.
 
 - The level changed by itself. Repeated records with unchanged settings gave settled
@@ -1205,10 +1205,49 @@ does not prove the absolute accuracy of the timebase.
 - During 11 seconds of this drift the driver received the same 20 requests each second,
   with no new payload. Switching coupling, range or bandwidth did not trigger a change.
 - This points to the analog side, most likely the probe contact. A fault in the C1 input
-  stage is not excluded. Repeat with a firm contact or a BNC cable.
+  stage is not excluded.
+
+**Voltage, after the probe was attached again: passed.** From the fourth record on the
+level stayed at 0.690 V with a spread below 0.002 V, and the edge shape was clean. The
+first three records still showed 0.658 V. Settled step, calibration output at 0.7 V:
+
+| Range | Offset | Step |
+| --- | --- | --- |
+| 0.1 V/div | -0.35 V | 0.683 V |
+| 0.2 V/div | -0.7 / -0.35 / 0 V | 0.680 / 0.690 / 0.679 V |
+| 0.5 V/div | -0.35 V | 0.690 V |
+| 1 V/div | -0.35 V | 0.684 V |
+
+At 0.2 V/div the output settings 0.2, 0.5 and 1 V measured 0.203, 0.491 and 0.972 V.
+Settings that cut off the signal at the edge of the screen are left out. The output and
+the probe were not checked with a second instrument, so the remaining 1 to 3 % cannot be
+assigned to the scope, the probe or the output.
 
 The roll records need the C1 setting "Enhanced resolution" at None. The scope was set to
 +3 bits. This XStream noise filter reduces a 250 Hz signal to half its height at
 0.5 s/div and to almost nothing at 1 s/div. That is not a driver fault.
 
 All 12937 recorded requests of the suite run succeeded.
+
+### Repeated suite and a pause of the live view (2026-12-30)
+
+Package 0.2026.1230.6, calibration signal on C1. The full native suite ran 16 times in
+about nine minutes: 15 runs with 21 PASS, 0 FAIL, 1 SKIP, and one run with one FAIL. All
+242789 recorded requests succeeded. The amplitude stayed between 0.684 V and 0.687 V,
+and no deep or roll record had a gap.
+
+The one FAIL, and an identical one in an earlier run, was "Live acquisition keeps
+updating". The display kept an old record for about four seconds. The driver is not the
+cause:
+
+- In the 15 good runs XStream reads blocks of 334848 bytes during this check. In the
+  failed runs it reads several hundred blocks of 5120 and 8192 bytes from all six
+  converter ids instead. It does the same after a change of the vertical range.
+  This is XStream's own calibration.
+- Both calibrations started about 130 seconds after XStream was started. No other extra
+  one occurred in the nine minutes.
+- Prediction test: XStream was restarted and the live view watched in that window. The
+  display paused for 8 of 26 looks and then went on by itself.
+
+The live check now reports such a pause and fails only if the updates do not resume.
+Whether the original driver shows the same pause was not compared.
