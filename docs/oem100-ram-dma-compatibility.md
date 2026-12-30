@@ -1340,8 +1340,7 @@ mutex is released.
 | Native XStream suite | 21 PASS, 0 FAIL, 1 SKIP |
 | Recorded XStream requests | 22276, none failed |
 
-Not tested: a power-down. The driver closes admission there but does not mask the board.
-The original does. An MTT request with the new page locking was only tested offline.
+Not tested: a power-down (see the section on shutdown below). An MTT request with the new page locking was only tested offline.
 
 ### Completion together with a board error (2026-12-30)
 
@@ -1379,3 +1378,43 @@ as all ones still end in quarantine.
 | Driver messages during the suite, filter checked with a known message | no completion with a board error, no quarantine |
 
 Not tested on the scope: the error case itself, because it must not be forced.
+
+### Shutdown, stack checks and the installation script (2026-12-30)
+
+Package 0.2026.1230.10 from commit `c151d4b` is installed as oem125.inf since 23:39:
+
+    SYS 8B325584AF4C5E5A58598A0BFE107D2538F73C0494C4227EE70A37857FF5A726
+    INF 311BB7F9345FFA10F841A747C950C618DFE0BA96F72561648D3FBBF5472AA251
+    CAT 59C229F233E382F981B919737F816C54510B876FB2551922C4D84592D08951CE
+
+Rollback: `pnputil /delete-driver oem125.inf /uninstall`. The device then uses
+0.2026.1230.9 (oem124.inf).
+
+**Shutdown.** The original writes INTEN = 0 when the device powers down (`0x1B096`,
+`0x138D4`). The x64 driver only reacted to a device power IRP. It never requests one, so
+its power-down branch was never reached. It now also handles the system state
+`PowerSystemShutdown`: it closes admission, drains the requests, masks the board and
+forwards the IRP. XStream leaves INTEN at `0x0E` when it exits.
+
+Sleep is unchanged and not handled (review finding R17).
+
+**Stack checks (R14).** `BufferSecurityCheck` is on. The entry point already initialized
+the cookie for wdmsec.lib.
+
+**Installation script (R13).** `scripts/build-test-install.ps1` no longer deletes the
+bound package.
+
+| Check | Result |
+| --- | --- |
+| Offline: real power handler, new `tests/dry/test-power.ps1` | 14/14 PASS |
+| Offline: script functions with a pnputil replacement, new `tests/dry/test-install-script.ps1` | 9/9 PASS |
+| The first script check against the old script | shows the defect |
+| All other offline suites, release build | PASS, no warnings |
+| Functions with a stack cookie in the binary | 6, before 2 |
+| Safe hardware batch, before and after XStream | 11/11 PASS |
+| Transfer ownership and access test on the scope | PASS, identical to 0.2026.1230.9 |
+| Native XStream suite | 21 PASS, 0 FAIL, 1 SKIP |
+| Recorded XStream requests | 22385, none failed |
+
+The register write during a real shutdown cannot be observed: no log survives that
+phase, and INTEN does not read back.
