@@ -5,6 +5,8 @@ param(
     [string]$PackageDir = "C:\Temp\LecS65_x64",
     [string]$CertificateSubject = "CN=LecS65 x64 Test",
     [string]$Inf2CatOs = "10_GE_X64",
+    [ValidatePattern('^\d+(\.\d+){3}$')]
+    [string]$DriverVersion,
     [switch]$SkipBuild,
     [switch]$SkipInstall,
     [switch]$RunBars
@@ -83,6 +85,79 @@ function Get-LecDevice {
     Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue |
         Where-Object InstanceId -like 'PCI\VEN_1570&DEV_0005*' |
         Select-Object -First 1
+}
+
+function Get-DeviceValue {
+    param([string]$InstanceId, [string]$KeyName)
+    $property = Get-PnpDeviceProperty -InstanceId $InstanceId -KeyName $KeyName -ErrorAction SilentlyContinue
+    if ($property -and $property.PSObject.Properties.Name -contains 'Data') { return $property.Data }
+    return $null
+}
+
+function Get-InfVersion {
+    param([Parameter(Mandatory = $true)][string]$InfPath)
+    $match = [regex]::Match([IO.File]::ReadAllText($InfPath), '(?m)^DriverVer\s*=\s*(\d\d/\d\d/\d{4})\s*,\s*(\d+(\.\d+){3})')
+    if (-not $match.Success) { throw "DriverVer wurde in $InfPath nicht gefunden." }
+    [pscustomobject]@{
+        Date = [datetime]::ParseExact($match.Groups[1].Value, 'MM/dd/yyyy', [Globalization.CultureInfo]::InvariantCulture)
+        Version = [version]$match.Groups[2].Value
+    }
+}
+
+# The bound package is the way back and may be evidence. This script never deletes a
+# package. Windows compares the date first and then the version, so a package that is
+# not newer would leave the old driver bound without an error.
+# Returns $false if Windows has to be restarted first.
+function Install-DriverPackage {
+    param(
+        [Parameter(Mandatory = $true)][string]$PackageInf,
+        [Parameter(Mandatory = $true)][string]$PackageSys,
+        [string]$InstalledSys = (Join-Path $env:SystemRoot "System32\drivers\LecS65AcqDrv.sys")
+    )
+    $new = Get-InfVersion $PackageInf
+    $previous = $null
+    $device = Get-LecDevice
+
+    if ($device) {
+        Write-Host "Geraet: $($device.InstanceId)"
+        $previous = Get-DeviceValue $device.InstanceId 'DEVPKEY_Device_DriverInfPath'
+        $version = Get-DeviceValue $device.InstanceId 'DEVPKEY_Device_DriverVersion'
+        $date = Get-DeviceValue $device.InstanceId 'DEVPKEY_Device_DriverDate'
+        if ($previous -and $version -and $date) {
+            $date = ([datetime]$date).ToUniversalTime().Date
+            if ($new.Date -lt $date -or ($new.Date -eq $date -and $new.Version -le [version]$version)) {
+                throw "Das Paket ($($new.Date.ToString('yyyy-MM-dd')), $($new.Version)) ist nicht neuer als $previous ($($date.ToString('yyyy-MM-dd')), $version). Es wurde nichts installiert. Mit -DriverVersion eine hoehere Version angeben."
+            }
+        }
+    }
+    else {
+        Write-Host "PCI-Geraet ist aktuell nicht sichtbar. Installation wird trotzdem versucht."
+    }
+
+    & "pnputil.exe" "/add-driver" $PackageInf "/install" | Out-Host
+    $pnputilExit = $LASTEXITCODE
+    if ($pnputilExit -eq 3010) {
+        Write-Warning "Windows muss neu gestartet werden, damit der neue Treiber geladen wird (3010). Das bisherige Paket bleibt erhalten."
+        return $false
+    }
+    if ($pnputilExit -ne 0) {
+        throw "'pnputil.exe' ist mit Exitcode $pnputilExit fehlgeschlagen."
+    }
+
+    Invoke-Native "pnputil.exe" "/scan-devices" | Out-Host
+    Start-Sleep -Seconds 1
+
+    if ((Get-FileHash $InstalledSys).Hash -ne (Get-FileHash $PackageSys).Hash) {
+        throw "Der installierte Treiber entspricht nicht dem neuen Paket."
+    }
+
+    $device = Get-LecDevice
+    if ($device -and $previous) {
+        $current = Get-DeviceValue $device.InstanceId 'DEVPKEY_Device_DriverInfPath'
+        Write-Host "Installiert: $current. Bisheriges Paket bleibt erhalten: $previous"
+        Write-Host "Zurueck zum bisherigen Paket: pnputil /delete-driver $current /uninstall"
+    }
+    return $true
 }
 
 Assert-Administrator
@@ -178,6 +253,12 @@ $packageSys = Join-Path $PackageDir "LecS65AcqDrv.sys"
 $packageInf = Join-Path $PackageDir "LecS65AcqDrv.inf"
 $packageCat = Join-Path $PackageDir "LecS65AcqDrv.cat"
 
+if ($DriverVersion) {
+    $today = (Get-Date).ToString('MM/dd/yyyy', [Globalization.CultureInfo]::InvariantCulture)
+    $inf = [regex]::Replace([IO.File]::ReadAllText($packageInf), '(?m)^DriverVer=[^\r\n]+', "DriverVer=$today,$DriverVersion")
+    [IO.File]::WriteAllText($packageInf, $inf, [Text.Encoding]::ASCII)
+}
+
 Write-Step "SYS signieren"
 Invoke-Native $signtool "sign" "/v" "/fd" "SHA256" "/sm" "/s" "My" "/sha1" $cert.Thumbprint $packageSys
 
@@ -199,48 +280,10 @@ Invoke-Native $signtool "verify" "/v" "/pa" $packageSys
 Invoke-Native $signtool "verify" "/v" "/pa" $packageCat
 
 if (-not $SkipInstall) {
-    Write-Step "Aktuell gebundenes Treiberpaket ermitteln"
-    $device = Get-LecDevice
-
-    if ($device) {
-        Write-Host "Geraet: $($device.InstanceId)"
-        $infProperty = Get-PnpDeviceProperty -InstanceId $device.InstanceId -KeyName 'DEVPKEY_Device_DriverInfPath' -ErrorAction SilentlyContinue
-        $infPath = $null
-        if ($infProperty -and $infProperty.PSObject.Properties.Name -contains 'Data') {
-            $infPath = $infProperty.Data
-        }
-
-        if ($infPath -and $infPath -match '^oem\d+\.inf$') {
-            Write-Host "Entferne aktuell gebundenes Paket: $infPath"
-
-            & "pnputil.exe" "/delete-driver" $infPath "/uninstall" "/force"
-            $pnputilExit = $LASTEXITCODE
-
-            if ($pnputilExit -eq 3010) {
-                Write-Warning "PnP meldet ERROR_SUCCESS_REBOOT_REQUIRED (3010)."
-                Write-Host ""
-                Write-Host "Das alte Treiberpaket ist zur Entfernung vorgemerkt."
-                Write-Host "Windows muss jetzt neu gestartet werden, bevor der neue Treiber sicher installiert werden kann."
-                Write-Host "Nach dem Neustart dieses Skript einfach erneut ausfuehren."
-                return
-            }
-
-            if ($pnputilExit -ne 0) {
-                throw "'pnputil.exe' ist mit Exitcode $pnputilExit fehlgeschlagen."
-            }
-        }
-        else {
-            Write-Host "Kein gebundenes oem*.inf gefunden."
-        }
-    }
-    else {
-        Write-Host "PCI-Geraet ist aktuell nicht sichtbar. Installation wird trotzdem versucht."
-    }
-
     Write-Step "Treiber installieren"
-    Invoke-Native "pnputil.exe" "/add-driver" $packageInf "/install"
-    Invoke-Native "pnputil.exe" "/scan-devices"
-    Start-Sleep -Seconds 1
+    if (-not (Install-DriverPackage -PackageInf $packageInf -PackageSys $packageSys)) {
+        return
+    }
 
     Write-Step "PnP-Status"
     $device = Get-LecDevice
