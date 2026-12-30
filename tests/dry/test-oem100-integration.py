@@ -28,16 +28,19 @@ def mmio(source):
 old_ioctl = original("driver/Ioctl.c")
 new_ioctl = current("driver/Ioctl.c")
 runtime = current("driver/DmaRuntime.c")
-for name, end, go, value in [
-    ("LecExecuteLegacyMttTransferLocked(", "\nstatic\nBOOLEAN", "mttrgo", "(ULONG)LaunchUnits"),
-    ("LecIoctlAcquireBufferedOneChannel(", "\nstatic\nNTSTATUS\nLecIoctlRegisterRead", "mamRgo", "launchCount"),
+# CFDC2138 and CFDD219F share LecRunMamTransferLocked. Its section reaches to
+# RegisterRead, so register access added in either wrapper is detected as well.
+for name, new_name, end, go, value, old_value in [
+    ("LecExecuteLegacyMttTransferLocked(", "LecExecuteLegacyMttTransferLocked(", "\nstatic\nBOOLEAN", "mttrgo", "(ULONG)LaunchUnits", "(ULONG)LaunchUnits"),
+    ("LecIoctlAcquireBufferedOneChannel(", "LecRunMamTransferLocked(", "\nstatic\nNTSTATUS\nLecIoctlRegisterRead", "mamRgo", "LaunchCount", "launchCount"),
 ]:
     before = section(old_ioctl, name, end)
-    after = section(new_ioctl, name, end)
+    after = section(new_ioctl, new_name, end)
     launch = f"LecDmaLaunchTransfer(DevExt, iimcl, {go}, {value})"
     assert after.count(launch) == 1, name
     # Expand only the wrapper's unchanged pair of original writes.
-    expanded = after.replace(launch, f"WRITE_REGISTER_ULONG(iimcl, 1UL); WRITE_REGISTER_ULONG({go}, {value})")
+    expanded = after.replace(launch, f"WRITE_REGISTER_ULONG(iimcl, 1UL); WRITE_REGISTER_ULONG({go}, {old_value})")
+    expanded = expanded.replace("Transfer->", "transfer->") if name != new_name else expanded
     assert mmio(before) == mmio(expanded), (name, mmio(before), mmio(expanded))
     assert after.index("LecDmaPrepareTransfer") < after.index("WRITE_REGISTER_ULONG"), name
     assert after.index("LecDmaFinishTransfer") > after.index("LecDmaLaunchTransfer"), name
