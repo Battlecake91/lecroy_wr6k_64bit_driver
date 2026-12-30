@@ -1,7 +1,7 @@
 #include "LecS65Drv.h"
 #include "DmaAdapterStage.h"
 #include "DmaSyncStage.h"
-#include "DmaLayout.h"
+#include "DmaPool.h"
 
 /*
  * One device-owned adapter, common table and synchronous mapping owner.
@@ -40,6 +40,35 @@ LecDmaRetainRuntime(PLECS65_DEVICE_EXTENSION DevExt,
     LecTrace("DMA32: uncertain mapping retained; admission closed\n");
 }
 
+/* Measurement only: how much common-buffer memory does the HAL grant at START
+ * while the descriptor table exists? Nothing is handed to the board. */
+static VOID
+LecDmaMeasurePool(PLECS65_DMA_ADAPTER_CONTEXT Adapter)
+{
+    PLECS65_DMA_POOL pool;
+    LARGE_INTEGER begin, end, frequency;
+    ULONGLONG lowest = (ULONGLONG)-1, highest = 0;
+    NTSTATUS status;
+    ULONG i;
+
+    begin = KeQueryPerformanceCounter(&frequency);
+    status = LecDmaPoolCreate(Adapter, LECS65_DMA_POOL_MAX_BLOCKS, &pool);
+    end = KeQueryPerformanceCounter(NULL);
+    if (!NT_SUCCESS(status)) {
+        LecTrace("DMA-POOL measure status=0x%08X\n", status);
+        return;
+    }
+    for (i = 0; i < pool->BlockCount; ++i) {
+        ULONGLONG address = (ULONGLONG)pool->Blocks[i].Logical.QuadPart;
+        if (address < lowest) lowest = address;
+        if (address > highest) highest = address;
+    }
+    LecTrace("DMA-POOL measure blocks=%lu of %lu bytes=%lu lowest=0x%I64X highest=0x%I64X us=%I64u\n",
+        pool->BlockCount, LECS65_DMA_POOL_MAX_BLOCKS, pool->Bytes, lowest, highest,
+        (ULONGLONG)((end.QuadPart - begin.QuadPart) * 1000000LL / frequency.QuadPart));
+    LecDmaPoolFree(pool);
+}
+
 NTSTATUS
 LecDmaRuntimeStart(PLECS65_DEVICE_EXTENSION DevExt)
 {
@@ -74,6 +103,7 @@ LecDmaRuntimeStart(PLECS65_DEVICE_EXTENSION DevExt)
     DevExt->DmaRuntime = runtime;
     LecTrace("DMA32: v3 adapter capacity=%lu table bytes=%lu\n",
         runtime->Adapter->NumberOfMapRegisters, runtime->Adapter->TableLength);
+    LecDmaMeasurePool(runtime->Adapter);
     return STATUS_SUCCESS;
 Fail:
     if (runtime->Elements != NULL) ExFreePoolWithTag(runtime->Elements, LECS65_TAG);

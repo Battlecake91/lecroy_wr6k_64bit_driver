@@ -116,11 +116,13 @@
     <ClCompile Include="DmaLayout.c" />
     <ClCompile Include="DmaAdapterStage.c" />
     <ClCompile Include="DmaSyncStage.c" />
+    <ClCompile Include="DmaPool.c" />
     <ClCompile Include="DmaCompletion.c" />
     <ClCompile Include="DmaRuntime.c" />
     <ClInclude Include="DmaLayout.h" />
     <ClInclude Include="DmaAdapterStage.h" />
     <ClInclude Include="DmaSyncStage.h" />
+    <ClInclude Include="DmaPool.h" />
     <ClInclude Include="DmaCompletion.h" />
     <ClCompile Include="Ioctl.c" />
     <None Include="LecS65AcqDrv.inf" />
