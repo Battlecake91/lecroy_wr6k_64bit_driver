@@ -19,7 +19,7 @@ $sharedHeader = Get-ChildItem -LiteralPath $root -Recurse -Filter ntdef.h |
 if (-not $kmHeader -or -not $kmLib -or -not $sharedHeader) {
     throw 'Required WDK kernel headers/libraries or matching SDK shared headers were not found.'
 }
-foreach ($library in @('ntoskrnl.lib', 'hal.lib', 'wmilib.lib')) {
+foreach ($library in @('ntoskrnl.lib', 'hal.lib', 'wmilib.lib', 'wdmsec.lib', 'bufferoverflowfastfailk.lib')) {
     if (-not (Test-Path (Join-Path $kmLib.Directory.FullName $library))) {
         throw "Missing WDK library: $library"
     }

@@ -114,24 +114,28 @@ LecS65AddDevice(
     )
 {
     UNICODE_STRING deviceName;
+    UNICODE_STRING deviceSddl;
     PDEVICE_OBJECT deviceObject = NULL;
     PLECS65_DEVICE_EXTENSION devExt;
     NTSTATUS status;
     ULONG i;
 
     RtlInitUnicodeString(&deviceName, LECS65_DEVICE_NAME);
+    RtlInitUnicodeString(&deviceSddl, LECS65_DEVICE_SDDL);
 
-    status = IoCreateDevice(
+    status = IoCreateDeviceSecure(
         DriverObject,
         sizeof(LECS65_DEVICE_EXTENSION),
         &deviceName,
         FILE_DEVICE_UNKNOWN,
         FILE_DEVICE_SECURE_OPEN,
         FALSE,
+        &deviceSddl,
+        NULL,
         &deviceObject);
 
     if (!NT_SUCCESS(status)) {
-        LecTrace("AddDevice: IoCreateDevice failed 0x%08X\n", status);
+        LecTrace("AddDevice: IoCreateDeviceSecure failed 0x%08X\n", status);
         return status;
     }
 

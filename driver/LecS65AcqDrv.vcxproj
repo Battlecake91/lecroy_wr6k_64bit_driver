@@ -81,9 +81,12 @@
         ntoskrnl.lib;
         hal.lib;
         wmilib.lib;
+        wdmsec.lib;
+        bufferoverflowfastfailk.lib;
         %(AdditionalDependencies)
       </AdditionalDependencies>
-      <EntryPointSymbol>DriverEntry</EntryPointSymbol>
+      <!-- wdmsec.lib uses stack cookies; GsDriverEntry initializes them and calls DriverEntry. -->
+      <EntryPointSymbol>GsDriverEntry</EntryPointSymbol>
       <SubSystem>Native</SubSystem>
       <Driver>Driver</Driver>
       <IgnoreAllDefaultLibraries>true</IgnoreAllDefaultLibraries>

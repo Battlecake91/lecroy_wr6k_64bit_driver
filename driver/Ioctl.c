@@ -4059,56 +4059,6 @@ LecIoctlRegisterRead(
 }
 
 static
-NTSTATUS
-LecIoctlRegisterWrite(
-    _In_ PLECS65_DEVICE_EXTENSION DevExt,
-    _In_reads_bytes_(InputLength) PVOID SystemBuffer,
-    _In_ ULONG InputLength,
-    _Out_ PULONG_PTR Information
-    )
-{
-    UCHAR bar = 0;
-    ULONG offset;
-    ULONG value;
-    volatile ULONG* reg;
-    NTSTATUS status;
-
-    UNREFERENCED_PARAMETER(Information);
-
-    if (SystemBuffer == NULL) {
-        return STATUS_INVALID_PARAMETER;
-    }
-
-    if (InputLength == sizeof(LECS65_REG_WRITE_LEGACY)) {
-        PLECS65_REG_WRITE_LEGACY request =
-            (PLECS65_REG_WRITE_LEGACY)SystemBuffer;
-        offset = request->Offset;
-        value = request->Value;
-    }
-    else if (InputLength == sizeof(LECS65_REG_WRITE_EXT)) {
-        PLECS65_REG_WRITE_EXT request =
-            (PLECS65_REG_WRITE_EXT)SystemBuffer;
-        bar = request->Bar;
-        offset = request->Offset;
-        value = request->Value;
-    }
-    else {
-        return STATUS_INVALID_BUFFER_SIZE;
-    }
-
-    status = LecResolveRegister(DevExt, bar, offset, &reg);
-    if (!NT_SUCCESS(status)) {
-        return status;
-    }
-
-    LecTrace("REG-WR: BAR%u + 0x%08lX <- 0x%08lX\n",
-        bar, offset, value);
-
-    WRITE_REGISTER_ULONG(reg, value);
-    return STATUS_SUCCESS;
-}
-
-static
 VOID
 LecFillStats(
     _In_ PLECS65_DEVICE_EXTENSION DevExt,
@@ -4233,6 +4183,20 @@ LecS65DeviceControl(
                 GetExceptionCode());
         }
     }
+
+    /*
+     * The legacy control codes use FILE_ANY_ACCESS, so the I/O manager would
+     * accept them on any handle. XStream opens the device for reading and
+     * writing. A low-integrity process cannot get a writable handle.
+     */
+    status = IoValidateDeviceIoControlAccess(
+        Irp,
+        FILE_READ_ACCESS | FILE_WRITE_ACCESS);
+    if (!NT_SUCCESS(status)) {
+        LecTrace("IOCTL refused: handle lacks read or write access\n");
+        goto Complete;
+    }
+    status = STATUS_INVALID_DEVICE_REQUEST;
 
     switch (code) {
     case LECS65_IOCTL_00222400:
@@ -4760,11 +4724,13 @@ LecS65DeviceControl(
         break;
 
     case LECS65_IOCTL_REGISTER_WRITE:
-        status = LecIoctlRegisterWrite(
-            devExt,
-            systemBuffer,
-            inputLength,
-            &information);
+        /*
+         * Deliberately refused. The original writes any register in any BAR,
+         * including the DMA GO, ONEWIRE and GPIODAT registers. XStream used
+         * this only to program START while 0x00222400 was still rejected.
+         */
+        status = STATUS_ACCESS_DENIED;
+        LecTrace("raw register write refused\n");
         break;
 
     case LECS65_IOCTL_CFDC2184:
@@ -4948,6 +4914,7 @@ LecS65DeviceControl(
         break;
     }
 
+Complete:
     if (method == METHOD_BUFFERED &&
         NT_SUCCESS(status) &&
         information != 0 &&

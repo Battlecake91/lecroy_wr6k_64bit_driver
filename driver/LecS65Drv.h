@@ -1,6 +1,7 @@
 #pragma once
 
 #include <ntddk.h>
+#include <wdmsec.h>
 #include <stdint.h>
 #include "DmaCompletion.h"
 
@@ -14,6 +15,15 @@ struct _LECS65_DMA_RUNTIME;
 
 #define LECS65_DEVICE_NAME      L"\\Device\\ALADDINAcqDriver0"
 #define LECS65_DOS_DEVICE_NAME  L"\\DosDevices\\ALADDINAcqDriver0"
+
+/*
+ * SYSTEM and administrators have full access. The user logged on at the scope
+ * can read and write, which XStream needs. Nobody else can open the device.
+ * Keep this identical to the Security entry in LecS65AcqDrv.inf: that entry
+ * protects the interface path, this one the device name.
+ */
+#define LECS65_DEVICE_SDDL \
+    L"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;IU)"
 
 #define LECS65_BAR_COUNT 3
 #define LECS65_REGISTER_BAR_LENGTH 0x200
@@ -96,17 +106,6 @@ typedef struct _LECS65_REG_READ_EXT {
     UCHAR Bar;
     ULONG Offset;
 } LECS65_REG_READ_EXT, *PLECS65_REG_READ_EXT;
-
-typedef struct _LECS65_REG_WRITE_LEGACY {
-    ULONG Offset;
-    ULONG Value;
-} LECS65_REG_WRITE_LEGACY, *PLECS65_REG_WRITE_LEGACY;
-
-typedef struct _LECS65_REG_WRITE_EXT {
-    UCHAR Bar;
-    ULONG Offset;
-    ULONG Value;
-} LECS65_REG_WRITE_EXT, *PLECS65_REG_WRITE_EXT;
 
 #pragma pack(pop)
 

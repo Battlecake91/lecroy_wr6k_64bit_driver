@@ -28,6 +28,15 @@ CopyFiles=LecS65_CopyFiles
 [LecS65_CopyFiles]
 LecS65AcqDrv.sys
 
+[LecS65_Install.NT.HW]
+AddReg=LecS65_HW_AddReg
+
+; FILE_DEVICE_SECURE_OPEN, so the access check also covers names below the device.
+; The security descriptor must match LECS65_DEVICE_SDDL in LecS65Drv.h.
+[LecS65_HW_AddReg]
+HKR,,DeviceCharacteristics,0x10001,0x0100
+HKR,,Security,,"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;IU)"
+
 [SourceDisksNames]
 1=%DiskName%,,,
 
