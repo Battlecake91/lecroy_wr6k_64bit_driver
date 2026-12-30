@@ -1,6 +1,6 @@
 #pragma once
 
-#include <ntddk.h>
+#include <ntifs.h>
 #include <wdmsec.h>
 #include <stdint.h>
 #include "DmaCompletion.h"
@@ -20,7 +20,8 @@ struct _LECS65_DMA_RUNTIME;
  * SYSTEM and administrators have full access. The user logged on at the scope
  * can read and write, which XStream needs. Nobody else can open the device.
  * Keep this identical to the Security entry in LecS65AcqDrv.inf: that entry
- * protects the interface path, this one the device name.
+ * protects the interface path, this one the device name. Low-integrity processes
+ * of that user are handled by LecProtectFromLowIntegrity.
  */
 #define LECS65_DEVICE_SDDL \
     L"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;IU)"

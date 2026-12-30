@@ -8,6 +8,8 @@
   The raw register write uses the unaligned offset 1. Every driver version
   rejects that offset before it touches a register, so nothing is written.
   An older driver answers 998, a driver with the refusal answers 5.
+
+  "low" repeats the opens on a thread with low integrity, like a sandboxed process.
 #>
 [CmdletBinding()]
 param([string]$OutFile)
@@ -27,6 +29,25 @@ public static class LecDevice {
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool DeviceIoControl(IntPtr h, uint code, byte[] input, int inputLength, byte[] output, int outputLength, out int returned, IntPtr overlapped);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr p, uint access, out IntPtr token);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool DuplicateTokenEx(IntPtr token, uint access, IntPtr sa, int level, int type, out IntPtr copy);
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool ConvertStringSidToSidW(string text, out IntPtr sid);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(IntPtr token, int kind, ref Label label, int length);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetThreadToken(IntPtr thread, IntPtr token);
+    [DllImport("advapi32.dll")] static extern bool RevertToSelf();
+    [StructLayout(LayoutKind.Sequential)] struct Label { public IntPtr Sid; public uint Attributes; }
+
+    public static string TryLow(string name, uint access) {
+        IntPtr token, copy, sid; Label label = new Label();
+        if (!OpenProcessToken(GetCurrentProcess(), 0x8A, out token) ||
+            !DuplicateTokenEx(token, 0x8C, IntPtr.Zero, 2, 2, out copy) ||
+            !ConvertStringSidToSidW("S-1-16-4096", out sid)) return "setup=" + Marshal.GetLastWin32Error();
+        label.Sid = sid; label.Attributes = 0x20;
+        if (!SetTokenInformation(copy, 25, ref label, Marshal.SizeOf(label) + 12) ||
+            !SetThreadToken(IntPtr.Zero, copy)) return "setup=" + Marshal.GetLastWin32Error();
+        try { return Try(name, access); } finally { RevertToSelf(); }
+    }
 
     public static string Path(string guid) {
         Guid g = new Guid(guid); uint n;
@@ -63,6 +84,7 @@ if ($path) {
     foreach ($name in $names.Keys) {
         foreach ($access in @(@("read-write", 3221225472), @("read-only", 2147483648), @("none", 0))) {
             $lines += "{0,-18} {1,-10} {2}" -f $name, $access[0], [LecDevice]::Try($names[$name], [uint32]$access[1])
+            $lines += "{0,-18} {1,-10} {2}" -f "  low", $access[0], [LecDevice]::TryLow($names[$name], [uint32]$access[1])
         }
     }
 }

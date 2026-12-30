@@ -12,6 +12,7 @@ function Read-Source([string]$Name) { [IO.File]::ReadAllText((Join-Path $driver 
 $header = Read-Source "LecS65Drv.h"
 $main = Read-Source "Driver.c"
 $ioctl = Read-Source "Ioctl.c"
+$device = Read-Source "Device.c"
 $inf = Read-Source "LecS65AcqDrv.inf"
 $script:failed = 0; $script:checks = 0
 function Test-Policy([string]$Name, [bool]$Ok) {
@@ -40,6 +41,10 @@ Test-Policy "the device is created with the descriptor and a secure open" (
 $sections = [regex]::Match($inf, '(?ms)^\[LecS65_Install\.NT\.HW\]\nAddReg=(\w+)\n').Groups[1].Value
 Test-Policy "the INF applies the policy to the device" ($sections -ne "" -and
     $inf -match "(?ms)^\[$sections\]\nHKR,,DeviceCharacteristics,0x10001,0x0100\nHKR,,Security,,")
+
+Test-Policy "the integrity label is set before the device accepts requests" (
+    $device -match 'LecProtectFromLowIntegrity\(devExt->Self\);\s*LecOpenIoAdmission\(devExt\);\s*LecEnableInterfaces\(devExt\);' -and
+    $device -match 'SYSTEM_MANDATORY_LABEL_NO_WRITE_UP,\s*\{\s*SID_REVISION,\s*1,\s*SECURITY_MANDATORY_LABEL_AUTHORITY,\s*\{ SECURITY_MANDATORY_MEDIUM_RID \}')
 
 $start = $ioctl.IndexOf("`nLecS65DeviceControl(")
 $dispatcher = $ioctl.Substring($start)

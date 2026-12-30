@@ -4187,7 +4187,8 @@ LecS65DeviceControl(
     /*
      * The legacy control codes use FILE_ANY_ACCESS, so the I/O manager would
      * accept them on any handle. XStream opens the device for reading and
-     * writing. A low-integrity process cannot get a writable handle.
+     * writing. LecProtectFromLowIntegrity denies low-integrity processes a
+     * writable handle.
      */
     status = IoValidateDeviceIoControlAccess(
         Irp,

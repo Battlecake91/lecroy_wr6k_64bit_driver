@@ -431,6 +431,78 @@ LecHandleStartDevice(
     return STATUS_SUCCESS;
 }
 
+/*
+ * Windows labels device objects as low integrity, which lets sandboxed processes
+ * of the logged-on user open them for writing. PnP does not take a label from
+ * the INF, so set "medium, no write up" here. It applies to the whole stack.
+ */
+static
+VOID
+LecProtectFromLowIntegrity(
+    _In_ PDEVICE_OBJECT DeviceObject
+    )
+{
+    typedef struct _LABEL_DESCRIPTOR {
+        SECURITY_DESCRIPTOR_RELATIVE Descriptor;
+        ACL Sacl;
+        ACE_HEADER AceHeader;
+        ACCESS_MASK Policy;
+        SID Sid;
+    } LABEL_DESCRIPTOR;
+
+    static const LABEL_DESCRIPTOR label = {
+        {
+            SECURITY_DESCRIPTOR_REVISION,
+            0,
+            SE_SELF_RELATIVE | SE_SACL_PRESENT,
+            0,
+            0,
+            FIELD_OFFSET(LABEL_DESCRIPTOR, Sacl),
+            0
+        },
+        {
+            ACL_REVISION,
+            0,
+            sizeof(LABEL_DESCRIPTOR) - FIELD_OFFSET(LABEL_DESCRIPTOR, Sacl),
+            1,
+            0
+        },
+        {
+            SYSTEM_MANDATORY_LABEL_ACE_TYPE,
+            0,
+            sizeof(LABEL_DESCRIPTOR) - FIELD_OFFSET(LABEL_DESCRIPTOR, AceHeader)
+        },
+        SYSTEM_MANDATORY_LABEL_NO_WRITE_UP,
+        {
+            SID_REVISION,
+            1,
+            SECURITY_MANDATORY_LABEL_AUTHORITY,
+            { SECURITY_MANDATORY_MEDIUM_RID }
+        }
+    };
+    HANDLE handle;
+    NTSTATUS status;
+
+    status = ObOpenObjectByPointer(
+        DeviceObject,
+        OBJ_KERNEL_HANDLE,
+        NULL,
+        WRITE_OWNER,
+        NULL,
+        KernelMode,
+        &handle);
+    if (NT_SUCCESS(status)) {
+        status = ZwSetSecurityObject(
+            handle,
+            LABEL_SECURITY_INFORMATION,
+            (PSECURITY_DESCRIPTOR)&label);
+        ZwClose(handle);
+    }
+
+    /* The access list still applies if this fails, so the device may start. */
+    LecTrace("START_DEVICE: integrity label status=0x%08X\n", status);
+}
+
 static
 VOID
 LecEnableInterfaces(
@@ -527,6 +599,7 @@ LecS65Pnp(
                         irqStatus);
                 }
 
+                LecProtectFromLowIntegrity(devExt->Self);
                 LecOpenIoAdmission(devExt);
                 LecEnableInterfaces(devExt);
             }
