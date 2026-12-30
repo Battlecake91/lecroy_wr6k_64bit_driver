@@ -2,11 +2,44 @@
 
 This file tracks unfinished work and deferred features. The current, verified capabilities are summarized in the [README](../README.md); detailed historical evidence belongs in the technical docs and [engineering handoff](next-chat-handoff.md). Entries here are not claims of implemented functionality.
 
+## Open blockers after the 8 GiB regression
+
+Evidence for all items: [RAM/DMA compatibility](oem100-ram-dma-compatibility.md).
+
+- [x] **DMA memory model.** Approved, implemented and tested on 2026-12-30 with a
+  driver-owned 16 MiB pool (`7cdfff8`, branch
+  `feature/common-buffer-pool-20261230`). The 3,334,144-byte request
+  completes with 8 GiB.
+- [ ] **Qualify the pool package further.** Known input signal, cold boot, Driver
+  Verifier, long run, MTT and the 2 GiB comparison. Add the new offline tests to the
+  CI workflow.
+- [x] **Roll-mode control commands.** CFDC2110 family 0 opcode `0x91` and family 1
+  opcode `0xA0` are implemented and work on the scope (`2ae5773`, same
+  branch).
+- [x] **Roll-mode sample readout.** `0xCFDD219F` is implemented for the observed
+  one-channel form and works on the scope from 0.25 s/div to 1000 s/div (`54dbae0`,
+  same branch).
+- [x] **Separate capacity check from synchronous allocation failure.** Measured on
+  2026-12-30: 512 map registers are available, the failing request needs 814 or
+  815. The capacity check rejects it.
+- [ ] **Qualify the remaining rejected CFDC2110 requests.** The current
+  `Last Error : 1` failures are the two roll-mode requests above. Still open are the
+  130-byte and 128-byte family-2 opcode-`0x03` forms, which candidates 1 and 2 do
+  not admit. Do not relax the gate generically.
+- [x] **Resolve process exit after quarantine.** The pool version keeps no user pages
+  locked. Covered by source and offline tests, not by a DMA fault on the scope.
+- [ ] **Work through the [review findings](driver-review-2026-12-30.md).** Suggested
+  order after the memory model: device access (R3), completion bit before GO (R4),
+  bounded waits (R9), then the remaining lifetime items.
+- [ ] **Merge the native XStream suite** (T2, T4). `test-xstream-native.vbs` detects
+  failed and stale acquisitions. Then retire or port `test-xstream-e2e.ps1` and
+  connect the new suite to `test-driver.ps1`.
+
 ## Active compatibility work
 
 - [x] **Validate newly implemented read-only `0x00223044`:** owner-reported real-scope `lecdiag start-register` PASS on 2026-09-29. Legacy four-byte START/FVER returned `0x00000002`, and an independent generic register read of BAR0+0x000 also returned `0x00000002`. The earlier non-elevated signed-load attempt / `ERROR_INVALID_FUNCTION` result is superseded for this IOCTL. Detailed successful build/install logs were not supplied. The immediate post-change XStream/AP015 regression was subsequently owner-reported working (see next completed item).
 - [x] **Immediate post-`0x00223044` XStream regression:** after successful physical register comparison, the owner replied `Ja klappt soweit alles` to the existing acquisition/control/AP015 checklist. No observed regression in the exercised baseline; not an instrumented full test matrix.
-- [x] **Update original/x64 top-level coverage inventory:** 27 original dispatch values identified, **24 represented in native x64 source**, including the deliberately gated `0xCFDD219F`. Three absent cases remain: `0x0022303C`, `0x00223088`, `0xCFDC2130`. The newest `CFDC2400` case is only source-staged, NOT Windows-built or hardware-tested. `0xCFDC2194` was source-implemented, Windows-built, test-signed/installed and passed its idle 29-byte hardware diagnostic on 2026-09-30; the subsequent owner-reported XStream regression found no malfunction; nonzero ERRS ISR capture remains untested. See [IOCTL map](ioctl-map.md).
+- [x] **Update original/x64 top-level coverage inventory:** 27 original dispatch values identified, **24 represented in native x64 source**, including `0xCFDD219F` (gated on this branch, implemented on `feature/common-buffer-pool-20261230` in `54dbae0`). Three absent cases remain: `0x0022303C`, `0x00223088`, `0xCFDC2130`. The newest `CFDC2400` case is only source-staged, NOT Windows-built or hardware-tested. `0xCFDC2194` was source-implemented, Windows-built, test-signed/installed and passed its idle 29-byte hardware diagnostic on 2026-09-30; the subsequent owner-reported XStream regression found no malfunction; nonzero ERRS ISR capture remains untested. See [IOCTL map](ioctl-map.md).
 - [x] **Find the original `0xCFDC2194` status producer:** the owner's 2026-09-30 Ghidra run proved original ISR `FUN_000108D6` writes `OR DWORD [main+0x134A]` at 0x10958 and `OR BYTE [main+0x134D],0x80` at 0x10A67. Original `FUN_00012BAE` uses the equivalent `hardware-subobject+0x116A`. The source-level relationship is established; no invented zero-stub.
 - [x] **Stage native `0xCFDC2194` handler in source:** added ISR ERRS latch/CLRERR/ERRS acknowledgment and one-microsecond reassertion check; original 29-byte read-and-clear, `lecdiag error-status`, and corrected `CFDC2190` input type/ERRM inversion semantics. Subsequently built/installed and its idle 29-byte diagnostic passed on real hardware; nonzero ISR status capture remains unverified.
 - [x] **Build, sign/load and validate the idle positive ABI of new `CFDC2194`:** owner supplied actual 2026-09-30 00:23 local `build-sign-load-driver.ps1` transcript: x64 Debug build 0 warnings/0 errors; x64 lecdiag built; SYS/CAT signed; Inf2Cat 0 errors/0 warnings; installed `oem99.inf`; device restarted; driver build=1002 and PCI passive read passed. With XStream closed, `lecdiag error-status` returned `0x00000000` and `PASS: original 29-byte response layout verified.` This does not test nonzero ERRS ISR capture or status bit 31.
@@ -20,7 +53,7 @@ This file tracks unfinished work and deferred features. The current, verified ca
 - [ ] Analyze other remaining original hardware-writing handlers before porting: `0x0022303C` (`FUN_00012CAC` -> `FUN_0001259A` register write) and `0xCFDC2130` (`FUN_00011CFF` serial-trigger FPGA programming). Establish input bounds, call frequency, hardware effect and appropriate test isolation first.
 - [ ] Differentiate complete original driver semantics from partial x64 coverage for nested `0xCFDC2110` subcommands and unobserved `0xCFDC2138` transfer shapes; compare redacted original x86 and native x64 runtime behavior where meaningful.
 - [ ] Continue **broader** regression testing of untested XStream configurations and acquisition variants. The immediate post-`0x00223044` baseline check has already been confirmed working. Preserve the proven PCI, IRQ, DMA and AP015 paths.
-- [ ] Complete and validate the remaining legacy IOCTL and acquisition variants. In particular, keep `0xCFDD219F` (WOW64-sensitive `METHOD_NEITHER`) and unobserved transfer forms gated until their memory and DMA semantics are proven.
+- [ ] Complete and validate the remaining legacy IOCTL and acquisition variants. `0xCFDD219F` works in its observed one-channel form. Keep unobserved transfer forms, including multi-channel requests, gated until their memory and DMA semantics are proven.
 - [ ] Investigate any remaining differences in AP015 calibration/control replies where physical behavior has not yet been independently verified. Normal probe identification, hotplug and the open-jaw warning are already working.
 - [ ] Port the native DS2433 `WRITE_DALLAS_MEMORY` (`0x00223088`) using the recovered x86 handler `FUN_00011f54` and helpers `FUN_00016d90` / `FUN_00016f2c`. Validate the real scratchpad/write/copy/readback sequence first on a disposable DS2433, including error handling and post-power-cycle verification. Do not return fabricated success or experiment with the sole licensed chip.
 - [ ] Add a private backup container that binds the complete eight-byte Dallas ROM ID (including CRC8) to the 512-byte memory image and an integrity checksum; retain raw 512-byte `.bin` import/export for compatibility.

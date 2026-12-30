@@ -29,7 +29,8 @@ hardware tests require separate owner approval; the owner has authorized the bou
 | M2 implementation | Mapped MAM/MTT runtime integrated with physical completion and rundown; normal retirement gate defaults off |
 | M3 offline validation | 94 mapping, 17 layout, 39 completion, 2 interleavings and 5000 race iterations PASS; WDK compile/link PASS at fff6801, both policy modes, 0 warnings / 0 errors |
 | M4 practical 2 GiB | Owner functional PASS (8/8); installation transcript confirms candidate package and on-disk SYS, immediate CIM binding still reported oem100 |
-| M5 practical 8 GiB | FAIL: initial signal acquisition works, timebase change followed by repeated 3,334,144-byte MAM transfer failures and communication/arm errors |
+| M5 practical 8 GiB | FAIL: initial signal acquisition works, timebase change followed by repeated 3,334,144-byte MAM transfer failures and communication/arm errors. The transfer failures are STATUS_INSUFFICIENT_RESOURCES before GO (HAL map registers); the communication errors are a separate failure in roll mode |
+| M5 with driver-owned buffer pool (2026-12-30) | PASS for real-time sampling on 0.2026.1230.2 (`7cdfff8`, `feature/common-buffer-pool-20261230`): 3,334,144-byte and larger transfers complete. Roll mode PASS since 0.2026.1230.4 (`54dbae0`) |
 
 CI run: https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/actions/runs/46717396790
 All five host/source jobs successful. WDK compile review at fff6801:
@@ -67,3 +68,66 @@ Candidate 2 diagnostic-only: 0.2026.1202.2, source 0fe524c, build
 46771713975, release verification 46771978790. Exact ZIP SHA-256
 5BA9907CF3565809F3FF06BEFC47CFDB0C2721EB20A7E1FD611F716F24CB883A.
 https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/releases/tag/test-oem100-ram-dma32-0.2026.1202.2
+
+## Recheck on the scope (2026-12-30)
+
+Installed: oem115.inf / 0.2026.1201.1, SYS hash equal to candidate 1, device
+started, 8 GiB, test-signing on, Driver Verifier off, XStream closed. The exact
+oem100 SYS remains in the Driver Store. The SYS file was written on 2026-12-01 and
+the system was booted on 2026-12-30, so the loaded driver is taken to be this file;
+the loaded image itself was not read. This describes the state before the pool
+packages were installed at 13:23 and 13:27.
+
+**Safe hardware batch on candidate 1: 11/11 PASS** (12:05, owner approved,
+`scripts/test-driver.ps1 -Mode Hardware` and `lecdiag` from `main` 8158c71, XStream
+closed). The device was still started afterwards. The batch covers identity, BAR
+mapping and IOCTL length checks. It does not start DMA, so it says nothing about
+the 8 GiB failure. The consuming error-status check and all XStream tests were
+not run.
+
+Candidate 2: prepared and signed by the owner, not installed. Signatures and
+catalog membership verified on 2026-12-30. INF equal to the published hash.
+Signed SYS 544F6AB5A298DA36BE3F69D20F48A2A0F52C6D26047FBE142E8B36C36572981E,
+CAT F6AA543DFD5108503A1AF8271B159A258F1884BBA10E110FA1BA904E4CA79351. The oem100
+rollback copy next to it matches all three reference hashes.
+
+A live restart of the device produces Kernel-PnP event 411 with problem 0x15
+(being removed). All 36 device restarts in `setupapi.dev.log` were nevertheless
+verified by Windows, so this event alone is not a start failure.
+
+| Revision | Build (VS 2022, WDK 10.0.28000.0) | Offline tests |
+| --- | --- | --- |
+| feature 5b8280c | Release x64, retirement mode 1: PASS | layout 17/17, mapping 94/94, completion suite PASS, interleavings 2/2, races 5000/5000, integration source checks PASS |
+| analysis 6bff97f | Debug x64: 0 warnings, 0 errors | source contracts 43/43, compiled suites 289/289, Python models 374 collected, 159 PASS, 215 SKIP |
+| main 8158c71 | Debug x64: 2 linker warnings (LNK4075), 0 errors | source contracts 10/10 |
+
+The 215 skips need private FPGA and C166 inputs that are not on this host.
+
+Review findings with severity, location and status:
+[driver and test review](driver-review-2026-12-30.md). Since 2026-09-30
+`test-driver.ps1` has silently skipped its expected-value checks (T1).
+
+**M5 cause confirmed:** the HAL grants 512 map registers, the failing request needs
+814 or 815. Measured at 13:11 with one restart of the idle card under a kernel
+capture, candidate 1, device healthy afterwards.
+
+**Fix installed and tested:** oem117.inf / 0.2026.1230.2, source `7cdfff8` on the
+branch `feature/common-buffer-pool-20261230`. DMA uses a driver-owned 16 MiB
+pool. Hardware batch 11/11, sweep 24/24, native XStream suite 14 PASS, 0 FAIL,
+3 SKIP. Candidate 1 (oem115.inf) and oem100 remain in the Driver Store.
+
+**Installed now:** oem119.inf / 0.2026.1230.4, source `54dbae0`. It adds the
+roll-mode sample readout `0xCFDD219F` to the two CFDC2110 commands of 0.2026.1230.3.
+Hardware batch 11/11 before and after the roll tests, native suite including roll
+mode and 12 M samples 17 PASS, 0 FAIL, 3 SKIP.
+
+**Roll mode works:** 0.25 s/div to 1000 s/div, four channels, 4812 recorded readouts
+without a failure. Fast acquisition works afterwards without restarting XStream.
+
+`test-xstream-e2e.ps1` cannot pass on this XStream version because PowerShell does
+not resolve its object model. The checks were run with the new
+`tests/xstream/test-xstream-native.vbs` on the branch
+`fix/test-driver-expected-params-20261230`.
+
+Hashes, evidence, limits and rollback:
+[RAM/DMA compatibility](oem100-ram-dma-compatibility.md).

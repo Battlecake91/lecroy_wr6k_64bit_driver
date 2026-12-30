@@ -10,7 +10,8 @@ The captured original x86 build identifies **27 top-level IOCTL dispatch
 values** (26 buffered, one METHOD_NEITHER). The newly source-implemented `0xCFDC2400` pending-control case
 brings the native x64 top-level switch to **24/27 represented**
 (23 having varying degrees of functional implementation, one
-deliberately gated: `0xCFDD219F`). **Three** original values still
+deliberately gated: `0xCFDD219F`, implemented since on
+`feature/common-buffer-pool-20261230` in `54dbae0`). **Three** original values still
 lack any top-level x64 case. The separate observed x64
 `0x00222400` handler is outside the 27-value original inventory.
 
@@ -48,7 +49,9 @@ persistent bit-31 behavior still lack a real runtime test.
 See [CFDC2194 status-latch investigation](
 cfdc2194-status-latch-investigation.md).
 
-The gated `0xCFDD219F` still needs careful WOW64/MDL/DMA validation.
+`0xCFDD219F` is gated on this branch. Its observed one-channel form is implemented on
+`feature/common-buffer-pool-20261230` and verified on the scope (see
+[RAM/DMA compatibility](oem100-ram-dma-compatibility.md)).
 Other represented top-level handlers (especially nested `0xCFDC2110`
 and variant `0xCFDC2138`) do not imply full behavior for all original
 subcommands and transfer shapes. The earlier 2026-09-28 coverage

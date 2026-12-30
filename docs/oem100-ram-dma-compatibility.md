@@ -868,3 +868,247 @@ timebase change. Stop at first new failure and preserve the original
 capture locally; share only the relevant diagnostic/status lines.
 No further retries or rebind after uncertain DMA. No installation or
 hardware reproduction performed for this package publication.
+
+
+### M5 failure stage recovered from the XStream hardware log (2026-12-30)
+
+Read-only analysis on the scope. No driver, package, device or XStream action.
+On-disk identity rechecked: oem115.inf / 0.2026.1201.1, installed SYS SHA-256
+048B76AD012E0E9F4F4410B7FB76BA0ABE5FC618015767210FEA09078D5DA1A6 (candidate 1,
+fff6801), device started, 8 GiB installed, oem100 SYS still in the Driver Store.
+
+**Evidence.** `HWError.mauiLog` holds fixed 532-byte records from offset 32
+(FILETIME at +12, message at +128, detail at +268). Every one of the 158
+`DMADataTransfer FAILED` records between 23:55:32.885 and 23:55:36.536 names
+`IOCTL_ALADDINDRV_MAM_READOUT_DMA_FULL`, size 0x32e000 and `Last Error : 5aa`.
+Win32 0x5AA is ERROR_NO_SYSTEM_RESOURCES, the translation of
+STATUS_INSUFFICIENT_RESOURCES. The system log pairs them as 79 failed calls.
+
+**Conclusion (static plus real log).** On the CFDC2138 path only the pre-GO
+mapping stage produces that status: required map registers above
+`NumberOfMapRegisters` (DmaSyncStage.c:427 at 5b8280c), a small nonpaged stage
+allocation (:446), or `AllocateAdapterChannelEx` with DMA_SYNCHRONOUS_CALLBACK, which
+returns it when map registers are not immediately available. The failure
+is therefore a HAL mapping-resource limit, not a timeout, a missing IRQ or a
+board fault. The handler leaves before the first MAM register write.
+
+**Quarantine did not cause the first failure.** Quarantine rejects every IOCTL
+until the image is reloaded. XStream restarted at 23:57:53 and read the JTAG
+chain (23:57:58) and EEPROM (until 23:58:06) successfully. The 79 failures are
+about 11 ms apart in the first series, which also excludes five-second waits.
+The System event log excludes a reboot between the sessions: Windows started at
+23:52:40 on 2026-12-01 and ran until the normal shutdown at 02:17:10. It records
+no bug check, so ending the failed XStream process did not crash the system.
+
+**Measured limit (13:11, owner approved).** One `pnputil /restart-device` of the idle
+card with candidate 1, XStream closed, under a DebugView kernel capture:
+
+    [LecS65x64] DMA32: v3 adapter capacity=512 table bytes=208896
+
+The HAL grants 512 map registers, which is 2 MiB of page-aligned data. The failing
+request spans 814 pages, or 815 if the buffer is not page-aligned. It therefore
+fails the capacity check at DmaSyncStage.c:426 every time. The required count is
+calculated from the request size, not logged. The device was started and healthy
+afterwards. Candidate 2 is no longer needed for this question. The capacity with
+2 GiB was not measured.
+
+**Second, separate failure class.** Two bursts of 11 `AAC read-write operation
+error / Last Error : 1` records follow at 23:55:47 and 23:58:18. Win32 1 is
+the translation of STATUS_INVALID_DEVICE_REQUEST, which the CFDC2110 admission
+gate returns. For 2026-11-29 the kernel trace documents six rejected 128-byte
+family-2 opcode-0x03 requests at 12:52:21 UTC; this log shows exactly six such
+records at 13:52:21 local time. Candidates 1 and 2 and the accepted pin do not
+admit that opcode at all. The December bursts have the same code but a different
+count, so the rejected request is not identified. After 23:58:19 every
+interrupt-register read failed until the log filled at 01:35. That cause is open.
+Candidate 2 does not change the gate, so this class can recur in its capture.
+
+**Consequence for the correction.** Retries, longer waits and a PFN fallback
+cannot fix a map-register limit. One MAM command needs its complete extent
+mapped at once, so splitting the mapping is not equivalent. The proposed option
+is a driver-owned pool of adapter common buffers, allocated at START, described
+by the existing SG table and copied to the caller after qualified completion.
+
+Microsoft limits each common buffer to `NumberOfMapRegisters` pages and states
+that it may use map registers if the system requires them. One 3.3 MB buffer is
+therefore not allowed. The pool must consist of several smaller buffers. Whether
+their sum also counts against the 512 registers is not documented and must be
+measured at START before any DMA uses the pool. If it does, this option fails and
+a different one is needed. This changes the DMA architecture and needs an explicit
+owner decision. (Decided and measured the same day, see the buffer pool section below.)
+
+### Process exit after quarantine: Windows bug check contract (2026-12-30)
+
+`LecDmaRetainRuntime` sets `DmaUnsafeToFree`; `LecFreeTransfer` then keeps the
+MDL chain locked beyond CLOSE. Those pages belong to the calling process
+(`MmProbeAndLockPages` on the user buffer). Windows requires a driver to unlock
+them before the process terminates and otherwise raises
+PROCESS_HAS_LOCKED_PAGES (0x76). A quarantined transfer therefore turns closing
+XStream, or shutting Windows down, into an expected system crash. The analysis
+and Batch 33 branches retain user pages the same way.
+
+Evidence level: source plus documented Windows contract. Not reproduced. No
+MEMORY.DMP, minidump or bug-check event exists on the scope (System log since
+2026-09-25, read with administrator rights). Quarantine must
+still not release the pages. The clean resolution is the same driver-owned DMA
+memory: it can be retained indefinitely without process-owned locked pages.
+Until then, preserve evidence before closing XStream after any DMA timeout.
+
+### Driver-owned buffer pool: measured, implemented, tested (2026-12-30)
+
+The owner approved implementation, installation and testing on the scope. The work
+is on the branch `feature/common-buffer-pool-20261230`, based on 5b8280c, and
+is not published.
+
+**Measurement.** Package 0.2026.1230.1 (`011f920`) only allocated the pool at START
+and did not use it. Windows granted 256 of 256 buffers of 64 KiB, 16 MiB in total,
+at bus addresses 0xD803C000 to 0xD906D000, in 27.8 ms. The 512 map registers limit
+a single buffer, not the sum. This holds for this 8 GiB system.
+
+**Implementation (`7cdfff8`).** `DmaPool.c` owns the buffers from START to REMOVE.
+CFDC2124 registers a transfer against the pool, the launch copies the caller's data
+in before GO, and the result is copied back only after a qualified completion. The
+board never receives the address of a user page. If a completion is uncertain, the
+driver keeps the pool and closes admission. It no longer keeps user pages locked, so
+the bug check 0x76 path described above does not exist in this version. A request
+larger than the pool is refused before GO. This affects only MTT transfers above
+16 MiB, which have not been observed.
+
+**Package 0.2026.1230.2**, test-signed, installed as oem117.inf at 13:27:
+
+    SYS CCD0C316654737D12A562E64F11DD87308DF62B573C1B33E181E04A38EC71EF9
+    INF 0F817B915B616E83687CAB740F0777E2AF6456D79A47E1C5CEE8CF2302F303F6
+    CAT 277355CC0DCA60CE1A44237130BBB61B58966612B9EAEB0161DFC9E4F2BAAAA7
+
+Rollback: `pnputil /delete-driver oem117.inf /uninstall`, then the same for
+oem116.inf. The device then uses candidate 1 (oem115.inf). oem100 also remains in
+the Driver Store.
+
+**Results on the scope, 8 GiB, XStream 8.5.1.1:**
+
+| Check | Result |
+| --- | --- |
+| Offline: pool, runtime, layout, completion, races, mapping, integration | 22/22, 17/17, 17/17, 5000/5000 and 2/2, 94/94, 4/4 PASS |
+| Safe hardware batch | 11/11 PASS |
+| Sweep of memory depth and timebase, 10 us/div to 2.5 ms/div, up to 12,000,078 samples | 24/24 acquisitions PASS, each with new data and no value outside 30 mV |
+| MAM transfers traced in the sweep | 96, all status 0. 12 of 3,334,144 bytes, 6 of 4,167,680, 6 of 8,000,512, 6 of 8,001,536 |
+| Native XStream suite with 5 M samples, four channels and live mode | 14 PASS, 0 FAIL, 3 SKIP |
+| Native suite after the roll test, same XStream process | FAIL as expected, stopped after three failed checks |
+| Native suite after an XStream restart, 12 M samples and live mode | 13 PASS, 0 FAIL, 3 SKIP |
+
+The inputs were open. The data therefore shows fresh low-noise baselines, not the
+shape of a known signal. Not tested: a known input signal, cold boot with this
+package, Driver Verifier, long runs, DMA timeout on hardware, MTT, and 2 GiB.
+
+### Roll mode: the communication failure identified (2026-12-30)
+
+At 50 ms/div XStream uses real-time sampling and no request fails. At 1 s/div it
+switches to roll mode and the driver rejects two CFDC2110 requests with
+STATUS_INVALID_DEVICE_REQUEST, which XStream logs as `Last Error : 1`:
+
+| Request | Original handler | Meaning | Count in one roll test |
+| --- | --- | --- | --- |
+| family 0 opcode 0x91 | 0x15F7C | write a 16-bit value to RMIDIV (selector 0, BAR1+0x0E4) or ACQDIV (selector 1, BAR1+0x0EC) | 10, selector 0, value 3 |
+| family 1 opcode 0xA0 | 0x15B64 | read RMICUM (selector 0, BAR1+0x0E8) or ACQCUM (selector 1, BAR1+0x0F0) | 1, selector 0 |
+
+XStream then reports "Unable to Arm the Board" and "Communication Failure". All
+later acquisitions fail, also at fast timebases, until XStream restarts. The same
+happened at the first start, because the saved setup was 1000 s/div. The driver and
+the card stay healthy.
+
+The gate lacks both opcodes in 2f21a53, fff6801, 5b8280c and `main`, so this is not
+caused by the pool. It explains the December symptom. That the December log was
+caused by the same two packets is likely but not proven, since they were not
+recorded. The family-2 opcode-0x03 rejections of 2026-11-29 are a separate item.
+Both opcodes were implemented the same day, see the next section. Roll mode works
+since 0.2026.1230.4.
+
+### Roll mode: both commands implemented, sample readout still gated (2026-12-30)
+
+Commit `2ae5773` implements the two rejected CFDC2110 commands after the original
+handlers. Package 0.2026.1230.3 is installed as oem118.inf since 17:02:
+
+    SYS 3B212EC3F1C2C8F17537B6811D86E11722EE3E3ABC4AAAC36EFE99A6EAAA736B
+    INF CC97245F8B842EFF5DF9F84E73B6597EBDDD2652427FFB7272162EFB8535C3AF
+    CAT 1708407B60B52DCBEBB6DA852ACE02AFC465189FEAD929CE093670F6407A7898
+
+Rollback: `pnputil /delete-driver oem118.inf /uninstall`. The device then uses
+0.2026.1230.2 (oem117.inf).
+
+| Check | Result |
+| --- | --- |
+| New host test on the extracted driver code | 18/18 PASS |
+| 798 distinct recorded CFDC2110 packets against the structural gate | only the two roll commands change from rejected to accepted |
+| All earlier offline suites, release build | PASS, no warnings |
+| Safe hardware batch | 11/11 PASS |
+| Native XStream suite, 5 M samples, four channels, live mode | 14 PASS, 0 FAIL, 3 SKIP |
+| Roll mode at 1 s/div | both commands succeed, but **FAIL**: no roll trace, then "Communication Failure" until XStream restarts |
+
+RMICUM works: 313 reads, 4 to 1252 in steps of 4, one per roll interrupt (INTST
+0x10, pending bit 0x0800), about every 38 ms.
+
+**Next missing step.** After the second interrupt XStream reads the samples with
+`0xCFDD219F` (METHOD_NEITHER). The driver returns STATUS_NOT_SUPPORTED by design.
+XStream issued 11 such calls and then stopped acquiring. They are the first real
+requests of this kind on record:
+
+| Input (11 bytes) | Output length | Calls |
+| --- | --- | --- |
+| `01 01 02 C0000000 01000000` | 196 | 7 |
+| `01 01 02 C0000000 02000000` | 388 | 4 |
+
+They match the decoded layout: 1 channel, MAMSEQ channel 2, 192 bytes per launch
+unit, 1 or 2 units. The data size equals the output length minus the 4-byte result.
+The caller is a 32-bit process, and both pointers are below 4 GiB.
+
+The driver-owned pool removes the main reason for the gate, because the board would
+not receive caller pages. What remains is to capture the input safely, probe the
+whole output buffer, and use the existing MAM launch with only MAMSEQ refreshed.
+The owner approved implementing it the same day, see the next section.
+
+### Roll mode working: sample readout implemented (2026-12-30)
+
+Commit `54dbae0` implements `0xCFDD219F` for the observed one-channel form. Package
+0.2026.1230.4 is installed as oem119.inf since 17:26:
+
+    SYS BD810D2BD1388C4D624DA3B2A16EF359E1B35CF6A3838BD752303C4936C9694D
+    INF 0261AB318C91229EF6FE9ABD6D9BDCE62149675F000288F51B48D417F09B49B7
+    CAT 9DB2F29E97F76AF9BB2F6145DB20FADB9E24F3951F3D54CE8898F53E8A3E4AE8
+
+Rollback: `pnputil /delete-driver oem119.inf /uninstall`. The device then uses
+0.2026.1230.3 (oem118.inf).
+
+**Implementation.** The register sequence of CFDC2138 moved unchanged into one shared
+function. `0xCFDD219F` uses it without the MAMDAT and MAMPGO channel setup, as the
+original does (`0x13DC6`, `0x12D6A`, `0x17CDC`): it refreshes MAMSEQ and writes the
+launch units of the request to MAMRGO. The board only receives addresses of the
+driver-owned pool.
+
+Three deliberate differences from the original: the request is copied once before it
+is checked, both user pointers are probed and guarded, and a failed transfer reports
+no samples. The original reports the full size even after a failure.
+
+| Check | Result |
+| --- | --- |
+| New host test on the extracted driver code, both acquisition requests | 32/32 PASS |
+| All earlier offline suites, release build | PASS, no warnings |
+| Safe hardware batch, before and after the roll tests | 11/11 PASS each |
+| Roll mode at 1 s/div | 10 of 10 looks had new data, then fast acquisition works in the same XStream process |
+| 0.25, 0.5 and 5 s/div, four channels | C2, C3 and C4 had new data in 5 of 5 looks |
+| 100 and 1000 s/div, C1 | new data in 5 of 5 and 9 of 9 looks |
+| Full native suite: 12 M samples, four channels, live mode, roll mode | 17 PASS, 0 FAIL, 3 SKIP (no known input signal) |
+| Driver requests in the three recorded runs | 29247, none failed; 4812 of them `0xCFDD219F`, all with the full length |
+
+Requested unit sizes were 64, 192, 384 and 448 bytes with 1 to 4 units per call.
+
+Two observations that are not driver failures:
+
+- In the four-channel run C1 hardly changed, because its saved offset of -0.7 V at
+  50 mV/div puts the open input outside the ADC range. With offset 0 it updates.
+- The first switch to 1000 s/div showed no new data for 5.6 s. XStream issued 1079
+  ordinary CFDC2138 transfers in that time, all successful, which looks like an
+  internal calibration. Two repeats of the same switch updated within 0.9 s.
+
+Not tested: a known input signal, so the time and voltage accuracy of the roll trace
+is not verified. Also untested are long roll runs, a DMA timeout on hardware, and
+multi-channel `0xCFDD219F` requests, which XStream did not send and the driver rejects.
