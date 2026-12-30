@@ -1462,6 +1462,85 @@ LecJtagWriteOnly(
     return STATUS_SUCCESS;
 }
 
+/*
+ * CFDC2110 family 0 opcode 0x91 (original FUN_00015F7C): write a 16-bit value
+ * to RMIDIV (selector 0) or ACQDIV (selector 1). The local response is
+ * DWORD 0, WORD 2, WORD status, as built by FUN_00015A88.
+ *
+ * XStream sets RMIDIV before it arms the board in roll mode.
+ */
+static
+USHORT
+LecWriteRollDivider(
+    _In_ PLECS65_DEVICE_EXTENSION DevExt,
+    _In_reads_bytes_(3) const UCHAR* Request,
+    _Out_writes_bytes_(8) UCHAR* Response
+    )
+{
+    volatile ULONG* divider;
+    USHORT protocolStatus;
+
+    if (Request[0] > 1) {
+        protocolStatus = 0x10;
+    }
+    else if (!NT_SUCCESS(LecGetBar1Register(
+                 DevExt,
+                 Request[0] == 0 ? 0x0E4UL : 0x0ECUL,
+                 &divider))) {
+        protocolStatus = 8;
+    }
+    else {
+        WRITE_REGISTER_ULONG(divider, (ULONG)LecReadU16(Request + 1));
+        protocolStatus = 0;
+    }
+
+    LecWriteU32(Response, 0);
+    LecWriteU16(Response + 4, 2);
+    LecWriteU16(Response + 6, protocolStatus);
+    return protocolStatus;
+}
+
+/*
+ * CFDC2110 family 1 opcode 0xA0 (original FUN_00015B64): read RMICUM
+ * (selector 0) or ACQCUM (selector 1). The local response is DWORD 0, WORD 6,
+ * WORD status, DWORD register value.
+ *
+ * XStream reads RMICUM after each roll-mode interrupt (INTST 0x10, command
+ * pending bit 0x0800).
+ */
+static
+USHORT
+LecReadRollCounter(
+    _In_ PLECS65_DEVICE_EXTENSION DevExt,
+    _In_reads_bytes_(1) const UCHAR* Request,
+    _Out_writes_bytes_(12) UCHAR* Response
+    )
+{
+    volatile ULONG* counter;
+    ULONG value = 0;
+    USHORT protocolStatus;
+
+    if (Request[0] > 1) {
+        protocolStatus = 4;
+    }
+    else if (!NT_SUCCESS(LecGetBar1Register(
+                 DevExt,
+                 Request[0] == 0 ? 0x0E8UL : 0x0F0UL,
+                 &counter))) {
+        protocolStatus = 8;
+    }
+    else {
+        value = READ_REGISTER_ULONG(counter);
+        protocolStatus = 0;
+    }
+
+    LecWriteU32(Response, 0);
+    LecWriteU16(Response + 4, 6);
+    LecWriteU16(Response + 6, protocolStatus);
+    LecWriteU32(Response + 8, value);
+    return protocolStatus;
+}
+
 static
 ULONG
 LecReverseBits32(
@@ -2007,6 +2086,22 @@ LecIsStructurallySupportedCfDc2110(
 
                 sawForwardCommand = TRUE;
             }
+            else if (family == 0 && opcode == 0x91) {
+                /* Selector byte and WORD divider, see LecWriteRollDivider. */
+                if (payloadLength != 6 || payload[3] > 1) {
+                    return FALSE;
+                }
+
+                sawForwardCommand = TRUE;
+            }
+            else if (family == 1 && opcode == 0xA0) {
+                /* Selector byte only, see LecReadRollCounter. */
+                if (payloadLength != 4 || payload[3] > 1) {
+                    return FALSE;
+                }
+
+                sawForwardCommand = TRUE;
+            }
             else if (family == 2 && opcode == 0x01) {
                 if (payloadLength < 8 || payload[3] != 1) {
                     return FALSE;
@@ -2381,9 +2476,10 @@ LecIoctlCfDc2110(
         return STATUS_INSUFFICIENT_RESOURCES;
     }
 
+    /* Local register reads always build a 12-byte response. */
     pendingResponse = (UCHAR*)ExAllocatePool2(
         POOL_FLAG_NON_PAGED,
-        max(OutputLength, 8UL),
+        max(OutputLength, 12UL),
         LECS65_TAG);
     if (pendingResponse == NULL) {
         ExFreePool(inputCopy);
@@ -2708,6 +2804,26 @@ LecIoctlCfDc2110(
                     pendingResponseReady = TRUE;
                     hardwareResponsePending = FALSE;
                 }
+            }
+            else if (payload[1] == 0 && payload[2] == 0x91) {
+                protocolStatus = LecWriteRollDivider(
+                    DevExt,
+                    payload + 3,
+                    pendingResponse);
+                pendingResponseLength = 8;
+                pendingResponseReady = TRUE;
+                pendingResponseIsRawHardware = FALSE;
+                hardwareResponsePending = FALSE;
+            }
+            else if (payload[1] == 1 && payload[2] == 0xA0) {
+                protocolStatus = LecReadRollCounter(
+                    DevExt,
+                    payload + 3,
+                    pendingResponse);
+                pendingResponseLength = 12;
+                pendingResponseReady = TRUE;
+                pendingResponseIsRawHardware = FALSE;
+                hardwareResponsePending = FALSE;
             }
             else if (payload[1] == 0 && payload[2] == 0x90) {
                 NTSTATUS hwStatus = LecLegacySpiWrite(
