@@ -1156,5 +1156,22 @@ register was written on either version.
 
 **Remaining exposure.** Any normal program of the logged-on user can still send the
 commands that XStream uses, and read registers. XStream runs with the same rights, so
-the driver cannot tell them apart by account. Not tested: a second interactive user, a
-remote desktop session, and a PC restart with this package.
+the driver cannot tell them apart by account. Not tested: a second interactive user
+and a remote desktop session.
+
+### PC restart with the installed package (2026-12-30)
+
+The PC was restarted at 19:26 with 0.2026.1230.6 installed, 7.88 GiB of memory visible
+to Windows. The driver loaded during boot and the card started without a problem code.
+The system log since the restart holds no error from the driver, and no crash dump
+was written.
+
+| Check after the restart | Result |
+| --- | --- |
+| Installed SYS equals the package | PASS |
+| Access test for three accounts and low integrity | identical to the run before the restart |
+| Safe hardware batch | 11/11 PASS |
+| Native XStream suite with 12 M samples, four channels, live and roll mode | 17 PASS, 0 FAIL, 3 SKIP |
+| Recorded XStream requests | 20409, none failed |
+
+This was a restart, not a start after the scope had been switched off.

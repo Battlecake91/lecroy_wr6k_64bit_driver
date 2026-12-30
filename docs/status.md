@@ -118,7 +118,8 @@ pool. Hardware batch 11/11, sweep 24/24, native XStream suite 14 PASS, 0 FAIL,
 
 **Installed now:** oem121.inf / 0.2026.1230.6, source `354a847`. It restricts who can
 open the device and refuses raw register writes (R3, R7). Hardware batch 11/11, native
-suite including roll mode and 12 M samples 17 PASS, 0 FAIL, 3 SKIP.
+suite including roll mode and 12 M samples 17 PASS, 0 FAIL, 3 SKIP. A PC restart at
+19:26 loaded the driver at boot, with the same results afterwards.
 
 **Roll mode works:** 0.25 s/div to 1000 s/div, four channels, 4812 recorded readouts
 without a failure. Fast acquisition works afterwards without restarting XStream.
