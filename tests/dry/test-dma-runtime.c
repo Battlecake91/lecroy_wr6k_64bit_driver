@@ -22,8 +22,10 @@ static LECS65_DEVICE_EXTENSION ext;
 static LECS65_TRANSFER transfer;
 static MDL mdls[2];
 static char* user;
-static volatile ULONG control, go;
-static unsigned controlWrites, goWrites;
+static volatile ULONG control, go, intst;
+static unsigned controlWrites, goWrites, intstReads, intstWrites;
+static ULONG controlLast, intstLast;
+static int intstStuck;
 
 void* FakeExAllocatePool2(ULONG flags, size_t size, ULONG tag) { (void)flags; (void)tag; ++poolOutstanding; return malloc(size); }
 VOID FakeExFreePoolWithTag(void* p, ULONG tag) { (void)tag; if (p) { --poolOutstanding; free(p); } }
@@ -85,14 +87,20 @@ static uint32_t boardRun(uint32_t sgta, uint32_t seed)
 
 VOID WRITE_REGISTER_ULONG(volatile ULONG* r, ULONG v)
 {
+    if (r == &intst) { /* write one to clear */
+        ++intstWrites; intstLast = v;
+        if (!intstStuck) intst &= ~v;
+        return;
+    }
     *r = v;
-    if (r == &control) ++controlWrites;
+    if (r == &control) { ++controlWrites; controlLast = v; }
     if (r == &go) ++goWrites;
 }
+ULONG READ_REGISTER_ULONG(volatile ULONG* r) { if (r == &intst) ++intstReads; return *r; }
 BOOLEAN KeSynchronizeExecution(PKINTERRUPT i, PKSYNCHRONIZE_ROUTINE routine, PVOID context)
 {
     (void)i;
-    if (blockDuringSync) ext.DmaHardwareUnavailable = 1; /* removal wins the race */
+    if (blockDuringSync && routine == LecDmaCommitGo) ext.DmaHardwareUnavailable = 1; /* removal wins the race */
     return routine(context);
 }
 
@@ -142,8 +150,9 @@ static NTSTATUS start(void)
     KeInitializeSpinLock(&ext.DmaCompletionLock);
     ext.InterruptConnected = TRUE;
     ext.InterruptObject = (PKINTERRUPT)&ext;
-    mapFails = blockDuringSync = 0;
-    controlWrites = goWrites = 0;
+    mapFails = blockDuringSync = intstStuck = 0;
+    controlWrites = goWrites = intstReads = intstWrites = 0;
+    intst = 0x20U; /* idle value of the real board */
     commonCount = 0;
     return LecDmaRuntimeStart(&ext);
 }
@@ -153,7 +162,8 @@ static NTSTATUS run(ULONG bytes, uint32_t seed)
 {
     NTSTATUS status = LecDmaPrepareTransfer(&ext, &transfer);
     if (!NT_SUCCESS(status)) return status;
-    status = LecDmaSelectTransfer(&ext, &transfer);
+    status = LecDmaClearStaleCompletion(&ext, &intst, &control);
+    if (NT_SUCCESS(status)) status = LecDmaSelectTransfer(&ext, &transfer);
     if (NT_SUCCESS(status)) status = LecDmaLaunchTransfer(&ext, &control, &go, 3256);
     if (NT_SUCCESS(status)) {
         if (boardRun(transfer.DescriptorTablePhysical, seed) != bytes / 4U) return STATUS_INTERNAL_ERROR;
@@ -199,6 +209,7 @@ int main(void)
     check("3,334,144-byte request completes with 512 map registers",
         run(USER_BYTES, 0xAB000000U) == STATUS_SUCCESS && userIs(USER_BYTES, 0xAB000000U));
     check("exactly one completion-control and one GO write", controlWrites == 1 && goWrites == 1 && go == 3256);
+    check("no stale completion: one status read, no acknowledge", intstReads == 1 && intstWrites == 0 && intst == 0x20U);
     check("runtime idle again", ext.DmaRuntime->Token == 0 && ext.DmaRuntime->Transfer == NULL && transfer.DescriptorTablePhysical == 0);
 
     for (ok = 1, i = 1; i <= 400; ++i) {
@@ -219,6 +230,22 @@ int main(void)
     check("failure after selection but before GO is cancelled",
         LecDmaFinishTransfer(&ext, &transfer, STATUS_IO_DEVICE_ERROR) == STATUS_IO_DEVICE_ERROR && userIs(0x5400U, 2));
     check("next request works after all refusals", run(0x5400U, 0x77000000U) == STATUS_SUCCESS && userIs(0x5400U, 0x77000000U));
+
+    prepareUser(0x5400U, 6); intst = 0x21U; controlWrites = goWrites = intstWrites = 0;
+    check("stale completion is acknowledged before the transfer starts",
+        run(0x5400U, 0x78000000U) == STATUS_SUCCESS && userIs(0x5400U, 0x78000000U) && goWrites == 1);
+    check("stale completion: only bit 0 is acknowledged", intstWrites == 1 && intstLast == 1U && intst == 0x20U && controlWrites == 2 && controlLast == 1U);
+    prepareUser(0x5400U, 7); intst = 0x21U; intstStuck = 1; controlWrites = goWrites = 0;
+    check("completion bit that stays set fails the request before GO",
+        run(0x5400U, 9) == STATUS_DEVICE_BUSY && goWrites == 0 && controlWrites == 1 && controlLast == 0U && userIs(0x5400U, 7));
+    check("the same without quarantine", !ext.DmaUnknownActive && ext.DmaRuntime->Transfer == NULL && ext.DmaRuntime->Token == 0);
+    intst = 0xFFFFFFFFU; goWrites = 0;
+    check("missing board (all ones) fails before GO", run(0x5400U, 9) == STATUS_DEVICE_BUSY && goWrites == 0 && !ext.DmaUnknownActive);
+    intstStuck = 0; intst = 0x20U;
+    check("next request works afterwards", run(0x5400U, 0x79000000U) == STATUS_SUCCESS && userIs(0x5400U, 0x79000000U));
+    ext.CurrentTransfer = &transfer; intstReads = intstWrites = 0;
+    check("an active transfer is never acknowledged from here", LecDmaClearStaleCompletion(&ext, &intst, &control) == STATUS_DEVICE_NOT_READY && intstReads == 0 && intstWrites == 0);
+    ext.CurrentTransfer = NULL;
     LecDmaRuntimeStop(&ext);
     check("STOP frees everything", commonOutstanding == 0 && poolOutstanding == 0 && badFree == 0 && puts_ == 1 && pdo.References == 0 && ext.DmaRuntime == NULL);
     puts_ = 0;

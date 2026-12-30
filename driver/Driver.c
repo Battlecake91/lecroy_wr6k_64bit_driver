@@ -148,6 +148,7 @@ LecS65AddDevice(
     IoInitializeRemoveLock(&devExt->RemoveLock, LECS65_TAG, 0, 0);
     ExInitializeRundownProtection(&devExt->IoRundown);
     KeInitializeMutex(&devExt->IoLifecycleMutex, 0);
+    KeInitializeEvent(&devExt->IoClosingEvent, NotificationEvent, FALSE);
     KeInitializeSpinLock(&devExt->DmaCompletionLock);
     LecDmaCompletionInitialize(&devExt->DmaCompletion);
     InitializeListHead(&devExt->TransferList);
@@ -227,6 +228,8 @@ LecCloseIoAdmission(PLECS65_DEVICE_EXTENSION DevExt)
 {
     KeWaitForSingleObject(&DevExt->IoLifecycleMutex, Executive, KernelMode, FALSE, NULL);
     InterlockedExchange(&DevExt->IoAdmissionOpen, 0);
+    /* A client-chosen legacy wait must not hold up STOP, REMOVE or power-down. */
+    KeSetEvent(&DevExt->IoClosingEvent, IO_NO_INCREMENT, FALSE);
     if (!DevExt->IoRundownClosed) {
         ExWaitForRundownProtectionRelease(&DevExt->IoRundown);
         DevExt->IoRundownClosed = TRUE;
@@ -243,6 +246,7 @@ LecOpenIoAdmission(PLECS65_DEVICE_EXTENSION DevExt)
             ExReInitializeRundownProtection(&DevExt->IoRundown);
             DevExt->IoRundownClosed = FALSE;
         }
+        KeClearEvent(&DevExt->IoClosingEvent);
         InterlockedExchange(&DevExt->IoAdmissionOpen, 1);
     }
     KeReleaseMutex(&DevExt->IoLifecycleMutex, FALSE);

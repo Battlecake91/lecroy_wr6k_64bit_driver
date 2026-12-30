@@ -64,6 +64,9 @@ struct _LECS65_DMA_RUNTIME;
 #define LECS65_IOCTL_CFDC2184          ((ULONG)0xCFDC2184)
 #define LECS65_IOCTL_00222400            ((ULONG)0x00222400)
 #define LECS65_IOCTL_DELAY_MILLISECONDS  ((ULONG)0x00222C00)
+/* The original multiplies milliseconds by 10000 in 32 bits. Its longest
+ * relative wait is therefore 2^31 units of 100 ns. */
+#define LECS65_MAX_LEGACY_WAIT_MS        214748UL
 #define LECS65_IOCTL_SET_FLAG_BYTE       ((ULONG)0x00222C04)
 #define LECS65_IOCTL_SET_TRACE_CONTROL   ((ULONG)0x00223000)
 #define LECS65_IOCTL_QUERY_BUFFER_A      ((ULONG)0x00223004)
@@ -257,6 +260,7 @@ typedef struct _LECS65_DEVICE_EXTENSION {
     KMUTEX IoLifecycleMutex;
     volatile LONG IoAdmissionOpen;
     BOOLEAN IoRundownClosed;
+    KEVENT IoClosingEvent; /* set while admission is closed; ends legacy waits */
 
     PKINTERRUPT InterruptObject;
     ULONG InterruptVector;
@@ -391,6 +395,8 @@ VOID LecDmaRuntimeSurprise(PLECS65_DEVICE_EXTENSION DevExt);
 NTSTATUS LecDmaPrepareTransfer(PLECS65_DEVICE_EXTENSION DevExt, PLECS65_TRANSFER Transfer);
 NTSTATUS LecDmaSelectTransfer(PLECS65_DEVICE_EXTENSION DevExt, PLECS65_TRANSFER Transfer);
 VOID LecDmaDeselectTransfer(PLECS65_DEVICE_EXTENSION DevExt, PLECS65_TRANSFER Transfer);
+NTSTATUS LecDmaClearStaleCompletion(PLECS65_DEVICE_EXTENSION DevExt,
+    volatile ULONG* InterruptStatus, volatile ULONG* CompletionControl);
 NTSTATUS LecDmaLaunchTransfer(PLECS65_DEVICE_EXTENSION DevExt,
     volatile ULONG* CompletionControl, volatile ULONG* GoRegister, ULONG GoValue);
 NTSTATUS LecDmaFinishTransfer(PLECS65_DEVICE_EXTENSION DevExt,

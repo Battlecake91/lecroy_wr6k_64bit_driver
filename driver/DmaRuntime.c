@@ -239,6 +239,55 @@ LecDmaDeselectTransfer(PLECS65_DEVICE_EXTENSION DevExt, PLECS65_TRANSFER Transfe
     KeReleaseSpinLock(&DevExt->DmaCompletionLock, irql);
 }
 
+typedef struct _LECS65_DMA_STALE_CONTEXT {
+    volatile ULONG* InterruptStatus;
+    volatile ULONG* CompletionControl;
+    ULONG Before;
+    ULONG After;
+} LECS65_DMA_STALE_CONTEXT;
+
+static BOOLEAN
+LecDmaAcknowledgeStale(PVOID Context)
+{
+    LECS65_DMA_STALE_CONTEXT* stale = Context;
+    stale->Before = stale->After = READ_REGISTER_ULONG(stale->InterruptStatus);
+    if ((stale->Before & 1UL) != 0) {
+        /* The two writes of the ISR for this source, limited to bit 0. */
+        WRITE_REGISTER_ULONG(stale->CompletionControl, 0UL);
+        WRITE_REGISTER_ULONG(stale->InterruptStatus, 1UL);
+        stale->After = READ_REGISTER_ULONG(stale->InterruptStatus);
+    }
+    return (stale->After & 1UL) == 0;
+}
+
+/* Call after preparation, before selection and before INTEN bit 0 is enabled.
+ * No transfer is outstanding then: an unfinished one keeps the device in
+ * quarantine. A completion bit that is already latched belongs to nobody. If it
+ * stayed, enabling the source would raise an interrupt before GO and quarantine
+ * a transfer that never started. A bit that cannot be cleared fails the request
+ * before GO, without quarantine. */
+NTSTATUS
+LecDmaClearStaleCompletion(PLECS65_DEVICE_EXTENSION DevExt,
+    volatile ULONG* InterruptStatus, volatile ULONG* CompletionControl)
+{
+    LECS65_DMA_STALE_CONTEXT stale;
+    BOOLEAN clear;
+    if (DevExt->InterruptObject == NULL || DevExt->CurrentTransfer != NULL ||
+        DevExt->DmaHardwareUnavailable || DevExt->DmaUnknownActive) {
+        return STATUS_DEVICE_NOT_READY;
+    }
+    stale.InterruptStatus = InterruptStatus;
+    stale.CompletionControl = CompletionControl;
+    stale.Before = stale.After = 0;
+    clear = KeSynchronizeExecution(DevExt->InterruptObject,
+        LecDmaAcknowledgeStale, &stale);
+    if ((stale.Before & 1UL) != 0) {
+        LecTrace("DMA-POOL stale completion before GO INTST=0x%08X after=0x%08X cleared=%u\n",
+            stale.Before, stale.After, (ULONG)clear);
+    }
+    return clear ? STATUS_SUCCESS : STATUS_DEVICE_BUSY;
+}
+
 typedef struct _LECS65_DMA_GO_CONTEXT {
     PLECS65_DEVICE_EXTENSION DevExt;
     ULONGLONG Generation;

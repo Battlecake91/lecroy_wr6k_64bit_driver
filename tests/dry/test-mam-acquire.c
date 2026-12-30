@@ -40,7 +40,7 @@ static LECS65_TRANSFER Fake;
 static char Log[2048];
 static int Registered, MutexDepth, Checks, Failures;
 static int StealToken, ProtectOutput;
-static NTSTATUS WaitResult, PrepareResult;
+static NTSTATUS WaitResult, PrepareResult, StaleResult;
 
 static void Note(const char* format, ...)
 {
@@ -82,6 +82,11 @@ static NTSTATUS LecDmaPrepareTransfer(PLECS65_DEVICE_EXTENSION d, PLECS65_TRANSF
     (void)d; Note("prepare ");
     if (NT_SUCCESS(PrepareResult)) t->DescriptorTablePhysical = 0x11110000UL;
     return PrepareResult;
+}
+static NTSTATUS LecDmaClearStaleCompletion(PLECS65_DEVICE_EXTENSION d, volatile ULONG* s, volatile ULONG* control)
+{
+    Note("stale%04lX,%04lX ", Where(s), Where(control));
+    return d->CurrentTransfer != NULL ? STATUS_DEVICE_NOT_READY : StaleResult;
 }
 static NTSTATUS LecDmaSelectTransfer(PLECS65_DEVICE_EXTENSION d, PLECS65_TRANSFER t)
 {
@@ -140,7 +145,7 @@ static void Reset(void)
     Dev.Started = TRUE; Dev.InterruptEnableShadow = 0x1A; *(ULONG*)(Bar1 + 0xC4) = 0x10001UL;
     memset(&Fake, 0, sizeof(Fake));
     Registered = MutexDepth = StealToken = ProtectOutput = 0; Log[0] = 0;
-    WaitResult = PrepareResult = STATUS_SUCCESS;
+    WaitResult = PrepareResult = StaleResult = STATUS_SUCCESS;
 }
 
 /* Exact requests of XStream 8.5.1.1 in roll mode. */
@@ -171,10 +176,10 @@ static void Rejects(UCHAR count, UCHAR marker, UCHAR channel, ULONG unit, ULONG 
 
 int main(void)
 {
-    static const char roll1[] = "prepare r10C4 w10C4=1 w1060=42 w0040=11110000 w0044=30 select inten=1B go0048,1064=1 wait inten=1A deselect r004C r0004 finish";
-    static const char roll2[] = "prepare r10C4 w10C4=1 w0040=11110000 w0044=60 select inten=1B go0048,1064=2 wait inten=1A deselect r004C r0004 finish";
+    static const char roll1[] = "prepare r10C4 w10C4=1 w1060=42 w0040=11110000 w0044=30 stale0080,0048 select inten=1B go0048,1064=1 wait inten=1A deselect r004C r0004 finish";
+    static const char roll2[] = "prepare r10C4 w10C4=1 w0040=11110000 w0044=60 stale0080,0048 select inten=1B go0048,1064=2 wait inten=1A deselect r004C r0004 finish";
     static const char full[] = "prepare r10C4 w10C4=1 w1040=E01 w1040=10003 w1040=20000 w1040=30400 w1040=40000 w1044=105 w1060=41 "
-        "w0040=11110000 w0044=200 select inten=1B go0048,1064=2 wait inten=1A deselect r004C r0004 finish";
+        "w0040=11110000 w0044=200 stale0080,0048 select inten=1B go0048,1064=2 wait inten=1A deselect r004C r0004 finish";
     UCHAR buffered[15] = { 7,0,0,0, 1,1,1, 3,0,0,0, 0,8,0,0 }, sys[15];
     UCHAR in[11]; UCHAR* page; DWORD old; ULONG token = 0, unit = 4, launches = 0x500; NTSTATUS s;
 
@@ -192,6 +197,14 @@ int main(void)
     Reset(); LecRegisterTransfer(&Dev, NULL, 0x804, UserMode, &token); memcpy(sys, buffered, 15); Info = 0; WaitResult = STATUS_TIMEOUT;
     s = LecIoctlAcquireBufferedOneChannel(&Dev, sys, 15, 4, &Info);
     Check(s == STATUS_IO_TIMEOUT && Info == 4 && *(ULONG*)sys == 0x800 && MutexDepth == 0, "CFDC2138 timeout keeps its legacy size report");
+
+    /* MTT shares the launch rules. Its register sequence is only checked here, not on the scope. */
+    Reset(); LecRegisterTransfer(&Dev, NULL, 0x804, UserMode, &token);
+    Check(LecExecuteLegacyMttTransferLocked(&Dev, &Fake, 3) == 0 && Dev.CurrentTransfer == NULL &&
+        strcmp(Log, "prepare w0040=11110000 w0044=200 stale0080,0048 select inten=1B go0048,1084=3 wait inten=1A deselect finish") == 0, "MTT launch sequence");
+    Reset(); LecRegisterTransfer(&Dev, NULL, 0x804, UserMode, &token); StaleResult = STATUS_DEVICE_BUSY;
+    Check(LecExecuteLegacyMttTransferLocked(&Dev, &Fake, 3) == STATUS_DEVICE_BUSY && Dev.CurrentTransfer == NULL &&
+        strcmp(Log, "prepare w0040=11110000 w0044=200 stale0080,0048 finish") == 0, "MTT: latched completion bit stops the request before INTEN and GO");
 
     Rejects(0, 1, 2, 192, 1, 196, STATUS_INVALID_PARAMETER, "zero channels");
     Rejects(2, 1, 2, 192, 1, 388, STATUS_INVALID_PARAMETER, "two channels in an 11-byte request");
@@ -231,6 +244,10 @@ int main(void)
     Check(s == STATUS_DEVICE_BUSY && Info == 0 && Log[0] == 0 && Balanced(), "another transfer is active");
     Reset(); PrepareResult = STATUS_DEVICE_NOT_READY;
     Check(Neither(OneUnit, 11, Out, 196) == STATUS_DEVICE_NOT_READY && Info == 0 && *(ULONG*)(Out + 192) == 0 && strcmp(Log, "prepare ") == 0 && Balanced(), "prepare failure leaves the hardware untouched");
+    Reset(); StaleResult = STATUS_DEVICE_BUSY;
+    Check(Neither(OneUnit, 11, Out, 196) == STATUS_DEVICE_BUSY && *(ULONG*)(Out + 192) == 0 && Balanced() &&
+        strstr(Log, "select") == NULL && strstr(Log, "inten") == NULL && strstr(Log, "go0048") == NULL && strstr(Log, "finish") != NULL,
+        "latched completion bit stops the request before INTEN and GO");
     Reset(); WaitResult = STATUS_TIMEOUT;
     Check(Neither(OneUnit, 11, Out, 196) == STATUS_IO_TIMEOUT && Info == 0 && *(ULONG*)(Out + 192) == 0 && Balanced(), "timeout reports no samples and releases everything");
     Reset(); Dev.Started = FALSE;

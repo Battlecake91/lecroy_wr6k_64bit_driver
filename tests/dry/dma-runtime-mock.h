@@ -43,3 +43,4 @@ LONG KeReleaseMutex(KMUTEX* Mutex, BOOLEAN Wait);
 BOOLEAN KeSynchronizeExecution(PKINTERRUPT Interrupt, PKSYNCHRONIZE_ROUTINE Routine, PVOID Context);
 PVOID MmGetSystemAddressForMdlSafe(PMDL Mdl, ULONG Priority);
 VOID WRITE_REGISTER_ULONG(volatile ULONG* Register, ULONG Value);
+ULONG READ_REGISTER_ULONG(volatile ULONG* Register);

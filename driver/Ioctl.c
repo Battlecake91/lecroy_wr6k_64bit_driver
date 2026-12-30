@@ -1775,6 +1775,52 @@ LecApplyMamConfigRecord(
     return STATUS_SUCCESS;
 }
 
+/* Relative delay chosen by the client. Ends early when admission closes. */
+static
+NTSTATUS
+LecLegacyDelay(
+    _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
+    _In_ ULONG Milliseconds
+    )
+{
+    LARGE_INTEGER timeout;
+    NTSTATUS status;
+
+    timeout.QuadPart =
+        -((LONGLONG)min(Milliseconds, LECS65_MAX_LEGACY_WAIT_MS) * 10000LL);
+    status = KeWaitForSingleObject(
+        &DevExt->IoClosingEvent,
+        Executive,
+        KernelMode,
+        FALSE,
+        &timeout);
+    return status == STATUS_TIMEOUT ? STATUS_SUCCESS : STATUS_DEVICE_NOT_READY;
+}
+
+/* Wait for the timer of family-2 opcode 0x01. Ends early when admission closes. */
+static
+NTSTATUS
+LecLegacyTimerWait(
+    _Inout_ PLECS65_DEVICE_EXTENSION DevExt
+    )
+{
+    PVOID objects[2];
+    NTSTATUS status;
+
+    objects[0] = &DevExt->LegacyTimer;
+    objects[1] = &DevExt->IoClosingEvent;
+    status = KeWaitForMultipleObjects(
+        RTL_NUMBER_OF(objects),
+        objects,
+        WaitAny,
+        Executive,
+        KernelMode,
+        TRUE,
+        NULL,
+        NULL);
+    return status == STATUS_WAIT_1 ? STATUS_DEVICE_NOT_READY : status;
+}
+
 static
 NTSTATUS
 LecLegacyTimerArmOrExtend(
@@ -1787,8 +1833,11 @@ LecLegacyTimerArmOrExtend(
     LARGE_INTEGER counterFrequency;
     LARGE_INTEGER nowCounter;
     NTSTATUS waitStatus;
-    ULONG requested = RequestedMilliseconds != 0 ?
-        RequestedMilliseconds : 1UL;
+    ULONG requested;
+
+    RequestedMilliseconds =
+        min(RequestedMilliseconds, LECS65_MAX_LEGACY_WAIT_MS);
+    requested = RequestedMilliseconds != 0 ? RequestedMilliseconds : 1UL;
 
     if (!DevExt->LegacyTimerInitialized) {
         KeInitializeTimerEx(
@@ -1870,6 +1919,7 @@ LecExecuteLegacyMttTransferLocked(
     volatile ULONG* iimtc;
     volatile ULONG* iimcl;
     volatile ULONG* mttrgo;
+    volatile ULONG* intst;
     ULONG currentMask;
     ULONG cleanupMask;
     LARGE_INTEGER timeout;
@@ -1900,6 +1950,8 @@ LecExecuteLegacyMttTransferLocked(
     if (!NT_SUCCESS(status)) return status;
     status = LecResolveRegister(DevExt, 1, 0x084, &mttrgo);
     if (!NT_SUCCESS(status)) return status;
+    status = LecResolveRegister(DevExt, 0, 0x080, &intst);
+    if (!NT_SUCCESS(status)) return status;
 
     status = LecDmaPrepareTransfer(DevExt, Transfer);
     if (!NT_SUCCESS(status)) return status;
@@ -1916,6 +1968,9 @@ LecExecuteLegacyMttTransferLocked(
     (VOID)InterlockedAnd(
         (volatile LONG*)&DevExt->InterruptPendingShadow,
         ~1L);
+
+    status = LecDmaClearStaleCompletion(DevExt, intst, iimcl);
+    if (!NT_SUCCESS(status)) goto Cleanup;
 
     status = LecDmaSelectTransfer(DevExt, Transfer);
     if (!NT_SUCCESS(status)) goto Cleanup;
@@ -2717,12 +2772,7 @@ LecIoctlCfDc2110(
                  * hardware settling delay before MTTCTL changes state.
                  */
                 if (DevExt->LegacyTimerInitialized) {
-                    hwStatus = KeWaitForSingleObject(
-                        &DevExt->LegacyTimer,
-                        Executive,
-                        KernelMode,
-                        TRUE,
-                        NULL);
+                    hwStatus = LecLegacyTimerWait(DevExt);
                 }
 
                 if (NT_SUCCESS(hwStatus)) {
@@ -3549,6 +3599,7 @@ LecRunMamTransferLocked(
     volatile ULONG* iimcl;
     volatile ULONG* iimst;
     volatile ULONG* errs;
+    volatile ULONG* intst;
     LARGE_INTEGER timeout;
     NTSTATUS status;
     NTSTATUS disableStatus;
@@ -3582,6 +3633,8 @@ LecRunMamTransferLocked(
     status = LecResolveRegister(DevExt, 0, 0x04C, &iimst);
     if (!NT_SUCCESS(status)) return status;
     status = LecResolveRegister(DevExt, 0, 0x004, &errs);
+    if (!NT_SUCCESS(status)) return status;
+    status = LecResolveRegister(DevExt, 0, 0x080, &intst);
     if (!NT_SUCCESS(status)) return status;
 
     status = LecDmaPrepareTransfer(DevExt, Transfer);
@@ -3664,6 +3717,9 @@ LecRunMamTransferLocked(
     (VOID)InterlockedAnd(
         (volatile LONG*)&DevExt->InterruptPendingShadow,
         ~1L);
+
+    status = LecDmaClearStaleCompletion(DevExt, intst, iimcl);
+    if (!NT_SUCCESS(status)) goto CleanupTransfer;
 
     status = LecDmaSelectTransfer(DevExt, Transfer);
     if (!NT_SUCCESS(status)) goto CleanupTransfer;
@@ -4250,7 +4306,6 @@ LecS65DeviceControl(
         }
         else {
             ULONG milliseconds = *(PULONG)systemBuffer;
-            LARGE_INTEGER interval;
 
             /*
              * Original handler accepts >=4 bytes and optionally consumes a
@@ -4259,16 +4314,8 @@ LecS65DeviceControl(
              * deliberately omitting the old auxiliary hardware toggle until
              * its necessity is proven.
              */
-            if (milliseconds != 0) {
-                interval.QuadPart = -((LONGLONG)milliseconds * 10000LL);
-                status = KeDelayExecutionThread(
-                    KernelMode,
-                    FALSE,
-                    &interval);
-            }
-            else {
-                status = STATUS_SUCCESS;
-            }
+            status = milliseconds != 0 ?
+                LecLegacyDelay(devExt, milliseconds) : STATUS_SUCCESS;
 
             information = 0;
             LecTrace(
