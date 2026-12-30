@@ -1422,3 +1422,22 @@ bound package.
 
 The register write during a real shutdown cannot be observed: no log survives that
 phase, and INTEN does not read back.
+
+### Limits of the request recordings (2026-12-31)
+
+The recordings behind "Recorded XStream requests" in this document are not complete. The
+driver keeps the last 256 requests, and `lecdiag trace-capture` cannot always read them
+fast enough. The sequence numbers show how many are missing:
+
+| Recording | Recorded | Missing |
+| --- | --- | --- |
+| Loop, 0.2026.1230.6 | 242789 | 2.9 % |
+| Other recordings with 12000 or more requests, 0.2026.1230.4 to 0.2026.1230.6 | 12087 to 30133 | 1.5 to 11.8 % |
+| 0.2026.1230.7 | 16659 | 1.8 % |
+| 0.2026.1230.8 | 22276 | 6.8 % |
+| 0.2026.1230.9 | 21956 | 4.7 % |
+| 0.2026.1230.10 | 22385 | 6.4 % |
+| 0.2026.1230.10 after the PC restart | 26010 | 18.6 % |
+
+"None failed" therefore covers the recorded requests only. A failed request in a gap is
+not excluded by the recording. The suite results do not depend on it.
