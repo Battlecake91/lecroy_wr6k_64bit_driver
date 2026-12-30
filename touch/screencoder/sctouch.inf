@@ -1,0 +1,63 @@
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = HIDClass
+ClassGuid   = {745a17a0-74d3-11d0-b6fe-00a0c90f57da}
+Provider    = %Provider%
+CatalogFile = sctouch.cat
+DriverVer   = 12/31/2026,1.0.0.1
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %Disk%
+
+[SourceDisksFiles]
+sctouch.sys = 1
+
+[Manufacturer]
+%Provider% = Models,NTamd64.10.0...16299
+
+[Models.NTamd64.10.0...16299]
+%DeviceName% = Install, HID\VID_047A&PID_0004
+
+[Install.NT]
+CopyFiles = Files
+
+[Files]
+sctouch.sys
+
+[Install.NT.HW]
+AddReg = Hw.AddReg
+
+[Hw.AddReg]
+; The Virtual HID Framework has to be loaded below the source driver.
+HKR,, LowerFilters, 0x00010000, "vhf"
+; Orientation and trace switches, kept across updates (0x2 = do not overwrite).
+HKR,, SwapXY,  0x00010003, 0
+HKR,, InvertX, 0x00010003, 0
+HKR,, InvertY, 0x00010003, 0
+HKR,, Trace,   0x00010001, 1
+
+[Install.NT.Services]
+AddService = sctouch, 0x00000002, Service
+
+[Service]
+DisplayName   = %ServiceName%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+ServiceBinary = %13%\sctouch.sys
+
+[Install.NT.Wdf]
+KmdfService = sctouch, Wdf
+
+[Wdf]
+KmdfLibraryVersion = 1.31
+
+[Strings]
+Provider    = "LeCroy compatibility project"
+Disk        = "ScreenCoder touch"
+DeviceName  = "ScreenCoder touch controller (UR7HCTS2)"
+ServiceName = "ScreenCoder touch screen driver"
