@@ -1291,3 +1291,54 @@ never sent `0x00222C00` in the recordings of 2026-12-30.
 
 Not tested on the scope: a stale completion bit, because it must not be forced, and a
 STOP or REMOVE during a wait.
+
+### Interrupt mask on stop and transfer ownership (2026-12-30)
+
+Commit `b183332` fixes review findings R8, R10 and R11. Package 0.2026.1230.8 is
+installed as oem123.inf since 22:14. It was built from a commit with the same tree and
+an earlier message:
+
+    SYS 5E463277FBF5A9E50B64D6A398F536D07D993BF0986C5A35222228ABD7AB7DB5
+    INF 4DBF6877DD7003F19587A6892C1CB381FE048CF6E6E1C92C6D997CD7035C032E
+    CAT 9D0CF05B1F4444F21E946AA4835F576E7BFF92DA8D991E25C45D73B8FF0BB029
+
+Rollback: `pnputil /delete-driver oem123.inf /uninstall`. The device then uses
+0.2026.1230.7 (oem122.inf).
+
+**R8.** STOP and REMOVE write `INTEN = 0` under the interrupt lock and read INTST once to
+push the write to the board. Then the handler is disconnected. The original writes the
+same value on removal. A board that is gone or powered down is not touched. This masks
+interrupts only and does not stop DMA.
+
+INTEN cannot be read back: BAR0 + 0x84 returns the interrupt status. A read of 0x84
+before or after a device restart therefore proves nothing about the mask. The evidence
+is the driver's own record: after an XStream session it held `0x0E`.
+
+**R10.** A transfer is released when the handle that registered it is closed. The
+original releases all transfers of the process on every close; this driver keeps the
+transfers of the other handles. Tokens are still valid for the whole process.
+
+CFDC2124 now checks the buffer and releases the pages again. Each MAM or MTT request locks
+them for its own duration. A buffer that the client frees in between fails that request
+before GO. No caller page stays locked between requests, whatever happens to the
+handles.
+
+**R11.** The record is complete before it enters the list, and nothing reads it after the
+mutex is released.
+
+| Check | Result |
+| --- | --- |
+| Offline: ownership, page locking and interrupt mask, new `tests/dry/test-transfer-ownership.ps1` | 25/25 PASS |
+| Offline: acquisition requests with page locking | 38/38 PASS |
+| All other offline suites, release build | PASS, no warnings |
+| Scope, 0.2026.1230.7: close one of two handles | FAIL, the other handle's transfer was gone |
+| Scope, 0.2026.1230.8: the same, new `tests/hardware/test-transfer-ownership.ps1` | PASS |
+| Scope: owner exits with 8 registered buffers while a duplicate handle stays open | PASS, Windows kept running, 8 transfers released on the last close |
+| Scope: device restart after an XStream session | INTEN `0x0E` cleared, card OK |
+| Access test for three accounts and low integrity | identical to 0.2026.1230.7 |
+| Safe hardware batch, before and after XStream | 11/11 PASS |
+| Native XStream suite | 21 PASS, 0 FAIL, 1 SKIP |
+| Recorded XStream requests | 22276, none failed |
+
+Not tested: a power-down. The driver closes admission there but does not mask the board.
+The original does. An MTT request with the new page locking was only tested offline.
