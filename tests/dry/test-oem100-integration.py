@@ -56,7 +56,13 @@ assert "MmGetMdlPfnArray" not in new_acq and "LecBuildDescriptorTable" not in ne
 assert "WRITE_REGISTER_ULONG(go->CompletionControl, 1UL)" in runtime
 assert "WRITE_REGISTER_ULONG(go->GoRegister, go->GoValue)" in runtime
 assert "KeSynchronizeExecution" in runtime
-assert "LecSgSyncReleaseCompleted" in runtime and "LecDmaRetainRuntime" in runtime
+assert "LecDmaCompletionFinishCleanup" in runtime and "LecDmaRetainRuntime" in runtime
+# The board may only receive driver-owned common-buffer addresses.
+for forbidden in ("MapTransferEx", "GetScatterGatherList", "MmGetPhysicalAddress", "LecSgSync"):
+    assert forbidden not in runtime and forbidden not in new_acq and forbidden not in new_ioctl, forbidden
+assert "DmaSyncStage.c" not in current("driver/LecS65AcqDrv.vcxproj")
+finish = section(runtime, "\nLecDmaFinishTransfer(", "\n}\n")
+assert finish.index("LecDmaCompletionFinishCleanup") < finish.index("LecDmaCopyTransfer(runtime, Transfer, FALSE)")
 assert "#define LECS65_ENABLE_OEM100_NORMAL_RETIREMENT 0" in current("driver/LecS65Drv.h")
 assert "LecDmaRuntimeStop(devExt);\n        LecReleaseAllTransfers(devExt);" in current("driver/Device.c")
 print("PASS: physical IRQ publication, no PFN fallback, synchronized GO and retirement gate")
@@ -64,5 +70,6 @@ print("PASS: physical IRQ publication, no PFN fallback, synchronized GO and reti
 dev = current("driver/Device.c")
 assert dev.index("status = LecDmaRuntimeStart(devExt)") < dev.index("status = LecHandleStartDevice(", dev.index("LecS65Pnp("))
 assert dev.index("LecDmaRuntimeSurprise(devExt);") < dev.index("LecCloseIoAdmission(devExt);", dev.index("case IRP_MN_SURPRISE_REMOVAL:"))
-assert "LecSgSyncOwnerQuarantine(&runtime->Owner, &late)" in runtime
-print("PASS: early ownership rejection and surprise-release quarantine request")
+surprise = section(runtime, "\nLecDmaRuntimeSurprise(", "\n}\n")
+assert "g_DmaQuarantined, 1" in surprise and "DmaUnknownActive, 1" in surprise
+print("PASS: early ownership rejection and surprise quarantine")

@@ -35,12 +35,6 @@ LecFreeTransfer(
     _In_ PLECS65_TRANSFER Transfer
     )
 {
-    if (Transfer->DmaUnsafeToFree) {
-        /* Runtime retains this transfer and its locked MDLs beyond CLOSE/REMOVE. */
-        LecTrace("DMA32: retained transfer token=%lu\n", Transfer->Token);
-        return;
-    }
-
     LecFreeMdlChain(Transfer->SourceMdlChain);
     Transfer->SourceMdlChain = NULL;
 
@@ -180,8 +174,9 @@ LecRegisterTransfer(
         return status;
     }
 
-    /* CFDC2124 owns pinned pages only. The serialized MAM/MTT request
-     * maps the entire registered data extent, excluding the trailer. */
+    /* CFDC2124 owns pinned pages only. The serialized MAM/MTT request copies
+     * the registered data extent, excluding the trailer, through the DMA pool.
+     * The board never receives an address of these pages. */
     transfer->TotalDwords = dataBytes / sizeof(ULONG);
 
     KeWaitForSingleObject(

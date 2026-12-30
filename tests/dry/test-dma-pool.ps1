@@ -11,7 +11,7 @@ $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $test = Join-Path $PSScriptRoot "test-dma-pool.c"
 $source = Join-Path $repo "driver\DmaPool.c"
 $layoutSource = Join-Path $repo "driver\DmaLayout.c"
-$outDir = Join-Path $PSScriptRoot "build"
+$outDir = Join-Path $PSScriptRoot "build\test-dma-pool"
 $exe = Join-Path $outDir "test-dma-pool.exe"
 New-Item -Path $outDir -ItemType Directory -Force | Out-Null
 

@@ -208,7 +208,6 @@ typedef struct _LECS65_TRANSFER {
     ULONG TotalBytes;
     ULONG DataBytes;
     PMDL SourceMdlChain;
-    BOOLEAN DmaUnsafeToFree;
     ULONG DescriptorTablePhysical;
     ULONG TotalDwords;
     KEVENT CompletionEvent;
