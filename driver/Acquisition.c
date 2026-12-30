@@ -558,8 +558,12 @@ LecInterruptService(
     if ((status & 0x01UL) != 0) {
         ULONGLONG generation = (ULONGLONG)InterlockedCompareExchange64(
             &devExt->DmaActiveGeneration, 0, 0);
+        /* As in the original, a board error in the same interrupt does not
+         * revoke the completion. The client gets the data and learns of the
+         * error through CFDC218C and CFDC2194. A board that no longer answers
+         * reads as all ones; that is no completion. */
         if (generation != 0) {
-            if ((status & 0x02UL) != 0) {
+            if (errorState == 0xFFFFFFFFUL) {
                 (void)LecDmaCompletionFinishWait(&devExt->DmaCompletion,
                     generation, FALSE);
             } else {
@@ -614,6 +618,12 @@ LecInterruptDpc(
     pending = (ULONG)InterlockedExchange(
         (volatile LONG*)&devExt->InterruptPendingShadow,
         0);
+
+    if ((pending & 0x03UL) == 0x03UL) {
+        LecTrace(
+            "IRQ: completion together with a board error, ERRS latch=0x%08lX\n",
+            (ULONG)devExt->LegacyErrorStatusLatch);
+    }
 
     {
         PLECS65_TRANSFER transfer;

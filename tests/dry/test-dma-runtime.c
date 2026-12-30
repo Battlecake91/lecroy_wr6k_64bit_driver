@@ -130,11 +130,10 @@ static int userIs(ULONG bytes, uint32_t seed)
     return words[bytes / 4U] == TRAILER;
 }
 
-static void physicalIrq(int errorBit)
+/* The real ISR and DPC are covered by test-interrupt-service.c. */
+static void physicalIrq(void)
 {
-    ULONGLONG g = (ULONGLONG)ext.DmaActiveGeneration;
-    if (errorBit) (void)LecDmaCompletionFinishWait(&ext.DmaCompletion, g, FALSE);
-    else (void)LecDmaCompletionObservePhysicalIrq(&ext.DmaCompletion, g);
+    (void)LecDmaCompletionObservePhysicalIrq(&ext.DmaCompletion, (ULONGLONG)ext.DmaActiveGeneration);
 }
 static int dpc(void)
 {
@@ -167,7 +166,7 @@ static NTSTATUS run(ULONG bytes, uint32_t seed)
     if (NT_SUCCESS(status)) status = LecDmaLaunchTransfer(&ext, &control, &go, 3256);
     if (NT_SUCCESS(status)) {
         if (boardRun(transfer.DescriptorTablePhysical, seed) != bytes / 4U) return STATUS_INTERNAL_ERROR;
-        physicalIrq(0);
+        physicalIrq();
         status = dpc() ? STATUS_SUCCESS : STATUS_IO_TIMEOUT;
     }
     LecDmaDeselectTransfer(&ext, &transfer);
@@ -269,9 +268,10 @@ int main(void)
     (void)LecDmaPrepareTransfer(&ext, &transfer);
     (void)LecDmaSelectTransfer(&ext, &transfer);
     (void)LecDmaLaunchTransfer(&ext, &control, &go, 1);
-    physicalIrq(1);
+    /* The ISR does this when the board reads as all ones. */
+    (void)LecDmaCompletionFinishWait(&ext.DmaCompletion, (ULONGLONG)ext.DmaActiveGeneration, FALSE);
     LecDmaDeselectTransfer(&ext, &transfer);
-    check("bus error with completion bit is not a success",
+    check("a board that stops answering is not a success",
         LecDmaFinishTransfer(&ext, &transfer, STATUS_SUCCESS) == STATUS_IO_DEVICE_ERROR && userIs(0x5400U, 3) && retained(blocks));
     reload();
 
