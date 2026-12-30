@@ -425,9 +425,9 @@ The full family/opcode and TX/RX protocol reconstruction is documented in
 `FUN_00011CFF` is the original `0xCFDC2130`
 `IOCTL_ALADDINDRV_PROG_SERTRIG_FPGA` handler.
 
-For every input byte it:
+It reads BAR1 GPIODAT once before the loop. For every input byte it then:
 
-1. reads BAR1 GPIODAT;
+1. continues from the last value it wrote, without reading the register again;
 2. replaces only mask `0xE000` (bits 15:13);
 3. takes input bits 7:5 and shifts them into that field;
 4. writes the resulting full GPIODAT DWORD.

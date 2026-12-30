@@ -455,10 +455,10 @@ recovery runs successfully created **107** additional internal
 functions, bringing the current inventory to **527**. All now
 have individual descriptions and selected pseudocode in
 [legacy-driver-function-map.md](legacy-driver-function-map.md).
-Only three previously decoded x86 SEH/filter fragments totaling
-**22 bytes** remain outside recognized function bodies, plus one
-three-byte SEH restoration instruction pending whitelisted
-disassembly. See [whole-executable audit](legacy-executable-code-coverage.md).
+Only three decoded x86 SEH/filter fragments totaling **25 bytes**
+(13 instructions) remain outside recognized function bodies. This
+includes the three-byte SEH restoration at `0x180C1`, decoded in
+`SEH_FRAGMENT_000180c1.txt`. See [whole-executable audit](legacy-executable-code-coverage.md).
 Older descriptions of "420 functions" below are historical
 baseline measurements, not the current total.
 
