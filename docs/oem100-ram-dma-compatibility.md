@@ -1251,3 +1251,43 @@ cause:
 
 The live check now reports such a pause and fails only if the updates do not resume.
 Whether the original driver shows the same pause was not compared.
+
+### Stale completion before GO and bounded waits (2026-12-30)
+
+Commit `012e0a9` fixes review findings R4 and R9. Package 0.2026.1230.7 is installed as
+oem122.inf since 21:42:
+
+    SYS 019BD3B13A922289068C7228271C36928FA38D9A97B0C434BE3108DA04852C16
+    INF 54919AF504EE6A0B13BCCBE9E4975155E3EB60F356B7E80B406480AE9239B07C
+    CAT 7FABE0EA739DE10195A7D7290341710A999B65ED9CA82C95A240C1E323D8B745
+
+Rollback: `pnputil /delete-driver oem122.inf /uninstall`. The device then uses
+0.2026.1230.6 (oem121.inf).
+
+**R4.** One INTST read with XStream closed returned `0x00000020`. The completion bit is
+clear at idle, so the fault is a rare case and not a permanent state. The driver now reads
+INTST once before it arms a transfer. If bit 0 is set, it acknowledges it with the two
+writes that the ISR uses for this source, `IIMCL = 0` and `INTST = 1`. If the bit stays
+set, the request fails with STATUS_DEVICE_BUSY before GO and without quarantine. An
+interrupt between arming and GO still leads to quarantine as before.
+
+**R9.** `0x00222C00` and the family-2 timer are limited to 214748 ms, the longest wait
+that the 32-bit multiplication of the original allows. Both waits also end when STOP,
+REMOVE or a power-down closes admission. XStream uses 1, 10 and 100 ms for the timer and
+never sent `0x00222C00` in the recordings of 2026-12-30.
+
+| Check | Result |
+| --- | --- |
+| Offline: transfer runtime with a stale, a stuck and a missing completion bit | 25/25 PASS |
+| Offline: launch order of CFDC2138, CFDD219F and MTT | 35/35 PASS |
+| Offline: wait times, new `tests/dry/test-legacy-wait.ps1` | 14/14 PASS |
+| All other offline suites, release build | PASS, no warnings |
+| Access test for three accounts and low integrity | identical to 0.2026.1230.6 |
+| Safe hardware batch | 11/11 PASS |
+| `0x00222C00` on the scope, short delays | 0, 1, 20, 250, 1000 ms took 24, 9, 30, 250, 1007 ms |
+| `0x00222C00` on the scope, request of 1202501000 ms (13.9 days) | returned after 214.8 s |
+| Native XStream suite | 21 PASS, 0 FAIL, 1 SKIP |
+| Recorded XStream requests | 16659, none failed |
+
+Not tested on the scope: a stale completion bit, because it must not be forced, and a
+STOP or REMOVE during a wait.

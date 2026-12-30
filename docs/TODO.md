@@ -30,8 +30,8 @@ Evidence for all items: [RAM/DMA compatibility](oem100-ram-dma-compatibility.md)
 - [x] **Resolve process exit after quarantine.** The pool version keeps no user pages
   locked. Covered by source and offline tests, not by a DMA fault on the scope.
 - [ ] **Work through the [review findings](driver-review-2026-12-30.md).** Suggested
-  order: completion bit before GO (R4), bounded waits (R9), then the remaining
-  lifetime items. Device access (R3, R7) is fixed in `354a847`.
+  order: the remaining lifetime items. Fixed: device access (R3, R7) in `354a847`,
+  completion bit before GO and bounded waits (R4, R9) in `012e0a9`.
 - [ ] **Merge the native XStream suite** (T2, T4). `test-xstream-native.vbs` detects
   failed and stale acquisitions. Then retire or port `test-xstream-e2e.ps1` and
   connect the new suite to `test-driver.ps1`.

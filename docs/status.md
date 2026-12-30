@@ -116,7 +116,11 @@ branch `feature/common-buffer-pool-20261230`. DMA uses a driver-owned 16 MiB
 pool. Hardware batch 11/11, sweep 24/24, native XStream suite 14 PASS, 0 FAIL,
 3 SKIP. Candidate 1 (oem115.inf) and oem100 remain in the Driver Store.
 
-**Installed now:** oem121.inf / 0.2026.1230.6, source `354a847`. It restricts who can
+**Installed now:** oem122.inf / 0.2026.1230.7, source `012e0a9`. It clears a stale
+completion bit before GO and limits client wait times (R4, R9). Hardware batch 11/11,
+native suite 21 PASS, 0 FAIL, 1 SKIP.
+
+**Before that:** oem121.inf / 0.2026.1230.6, source `354a847`. It restricts who can
 open the device and refuses raw register writes (R3, R7). Hardware batch 11/11, native
 suite including roll mode and 12 M samples 17 PASS, 0 FAIL, 3 SKIP. A PC restart at
 19:26 loaded the driver at boot, with the same results afterwards. With the scope's

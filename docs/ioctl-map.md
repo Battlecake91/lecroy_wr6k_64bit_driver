@@ -445,6 +445,9 @@ bytes and accepts an optional fifth control byte. Internally it converts the
 millisecond value to a negative 100-ns relative interval and calls
 `KeDelayExecutionThread(KernelMode, FALSE, ...)`.
 
+The 32-bit conversion limits the original to about 214.7 s. The x64 driver applies
+the same limit since `012e0a9` (`feature/common-buffer-pool-20261230`).
+
 The legacy helper also toggles an auxiliary hardware register around the delay.
 The x64 compatibility implementation intentionally reproduces only the
 externally visible timing behaviour for now. The hardware toggle is deferred
