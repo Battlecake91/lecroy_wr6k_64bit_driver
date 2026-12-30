@@ -11,7 +11,7 @@
 ' Every setting changed here is restored at the end. Exit code 1 means a failure.
 Option Explicit
 Dim app, acq, hor, c1, outFile, passed, failed, skipped, lastSum
-Dim v0, o0, h0, m0, t0, cp0, bw0
+Dim v0, o0, h0, m0, t0, cp0, bw0, er0
 passed = 0 : failed = 0 : skipped = 0 : lastSum = ""
 Set outFile = Nothing
 If WScript.Arguments.Named.Exists("out") Then Set outFile = CreateObject("Scripting.FileSystemObject").CreateTextFile(WScript.Arguments.Named("out"), True)
@@ -64,6 +64,50 @@ Function Changed(channel, detail)
   lastSum = CStr(sum)
 End Function
 
+' Compares every rising edge of a periodic signal with an even grid. A lost, repeated
+' or swapped block of samples moves the edges or changes their number.
+Function NoGaps(channel, hz, stride, detail)
+  Dim r, n, a, i, p, x, prev, lo, hi, m, h, state, pos, e, cnt, ed(), k, per, dev, worst, want
+  NoGaps = False
+  On Error Resume Next
+  Set r = channel.Out.Result : n = r.Samples : want = n * r.HorizontalPerStep * hz
+  If Err.Number <> 0 Or want < 20 Then detail = "no usable record, samples=" & n & " " & Err.Description : Exit Function
+  ReDim ed(CLng(want * 3) + 10)
+  a = r.DataArray(True, 10000, 0, Int(n / 10000)) : lo = a(0) : hi = a(0)
+  For i = 0 To UBound(a)
+    If a(i) < lo Then lo = a(i)
+    If a(i) > hi Then hi = a(i)
+  Next
+  If Err.Number <> 0 Then detail = "data error " & Err.Description : Exit Function
+  m = (lo + hi) / 2 : h = (hi - lo) * 0.15 : state = 2 : prev = m : pos = 0
+  For p = 0 To n - 1 Step 100000 * stride
+    cnt = 100000 : If p + cnt * stride > n Then cnt = Int((n - p) / stride)
+    If cnt > 0 Then
+      a = r.DataArray(True, cnt, p, stride)
+      For i = 0 To UBound(a)
+        x = a(i)
+        If state = 1 Then
+          If x < m - h Then state = 0
+        Else
+          If x > m And prev <= m Then pos = p + (i - (x - m) / (x - prev)) * stride
+          If x > m + h Then
+            If state = 0 And e <= UBound(ed) Then ed(e) = pos : e = e + 1
+            state = 1
+          End If
+        End If
+        prev = x
+      Next
+    End If
+  Next
+  If Err.Number <> 0 Or e < 3 Then detail = "edges=" & e & " expected=" & FormatNumber(want, 1) & " " & Err.Description : Exit Function
+  per = (ed(e - 1) - ed(0)) / (e - 1)
+  For k = 0 To e - 1
+    dev = Abs(ed(k) - ed(0) - k * per) : If dev > worst Then worst = dev
+  Next
+  detail = "samples=" & n & " edges=" & e & " expected=" & FormatNumber(want, 1) & " deviation=" & FormatNumber(100 * worst / per, 3) & "% of a period"
+  NoGaps = Abs(e - want) <= 1.5 And worst <= 0.02 * per + 2
+End Function
+
 Sub RoundTrip(name, control, candidate, numeric)
   Dim old, back, ok, d
   old = control.Value
@@ -102,13 +146,17 @@ Else
   Skip "C1 probe identity", "no /probe value"
 End If
 
+' Vertical range for a signal of /vpp volts that starts at or is centered on 0 V.
+Sub ShowSignal
+  If WScript.Arguments.Named.Exists("vpp") Then c1.VerScale.Value = Number(Named("vpp", "1")) / 3.5 : c1.VerOffset.Value = 0
+End Sub
 ' Shows about ten periods, with the vertical range set for /vpp, before measuring.
 Sub Measure(name, engine, key)
   Dim p, e0, s0, w0, value, want
   If Not WScript.Arguments.Named.Exists(key) Then Skip name, "no /" & key & " value" : Exit Sub
   Set p = app.Measure.P1 : e0 = p.ParamEngine.Value : s0 = p.Source1.Value : w0 = p.View.Value : want = Number(Named(key, "0"))
   If WScript.Arguments.Named.Exists("hz") Then hor.HorScale.Value = 1 / Number(Named("hz", "1000"))
-  If WScript.Arguments.Named.Exists("vpp") Then c1.VerScale.Value = Number(Named("vpp", "1")) / 3.5 : c1.VerOffset.Value = 0
+  ShowSignal
   p.View.Value = True : p.ParamEngine.Value = engine : p.Source1.Value = "C1"
   acq.Acquire 2, True
   value = p.Out.Result.Value
@@ -130,6 +178,12 @@ If WScript.Arguments.Named.Exists("deep") Then
     Result ok, "Deep acquisition on four channels", d
     For i = 1 To 4 : Execute "acq.C" & i & ".View.Value = views(i)" : Next
   End If
+  If WScript.Arguments.Named.Exists("hz") Then
+    ShowSignal : hor.HorScale.Value = 20 / Number(Named("hz", "1000"))
+    acq.Acquire 2 + 12 * hor.HorScale.Value, True
+    ok = NoGaps(c1, Number(Named("hz", "1000")), 10, d) : Result ok, "Deep record has no gaps", d
+    c1.VerScale.Value = v0 : c1.VerOffset.Value = o0
+  End If
   hor.MaxSamples.Value = m0 : hor.HorScale.Value = h0
 End If
 
@@ -140,6 +194,7 @@ If WScript.Arguments.Named.Exists("live") Then
   Do While Timer - t < CInt(Named("live", "8"))
     WScript.Sleep 700 : n = n + 1 : If Changed(c1, d) Then good = good + 1
   Loop
+  d = d & " at " & hor.HorScale.Value & " s/div " & c1.VerScale.Value & " V/div MaxSamples=" & hor.MaxSamples.Value & " " & acq.TriggerMode.Value
   acq.TriggerMode.Value = "Stopped" : hor.MaxSamples.Value = m0
   Result n > 0 And good = n, "Live acquisition keeps updating", good & " of " & n & " looks had new data, last " & d
 End If
@@ -155,7 +210,16 @@ If WScript.Arguments.Named.Exists("roll") Then
     WScript.Sleep 1000 : n = n + 1 : If Changed(c1, d) Then good = good + 1
   Loop
   Result n > 0 And good = n And acq.TriggerMode.Value = "Auto", "Roll trace keeps moving", good & " of " & n & " looks had new data, last " & d
-  acq.TriggerMode.Value = "Stopped" : hor.HorScale.Value = 0.00001
+  acq.TriggerMode.Value = "Stopped"
+  If WScript.Arguments.Named.Exists("hz") Then
+    ' The enhanced-resolution filter flattens the signal at roll-mode sample rates.
+    er0 = c1.EnhanceResType.Value : c1.EnhanceResType.Value = "None" : ShowSignal
+    hor.HorScale.Value = 0.2 : acq.TriggerMode.Value = "Auto" : WScript.Sleep 4500
+    acq.TriggerMode.Value = "Stopped" : WScript.Sleep 700
+    ok = NoGaps(c1, Number(Named("hz", "1000")), 1, d) : Result ok, "Roll record has no gaps", hor.SampleMode.Value & " " & d
+    c1.EnhanceResType.Value = er0 : c1.VerScale.Value = v0 : c1.VerOffset.Value = o0
+  End If
+  hor.HorScale.Value = 0.00001
   ok = Fresh(c1, d) : Result ok, "Fast acquisition works after roll mode", hor.SampleMode.Value & " " & d
 End If
 
