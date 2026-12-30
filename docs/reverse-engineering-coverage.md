@@ -121,7 +121,7 @@ return `0xC000000D` in the original and `0xC0000206` in the x64 driver.
 
 | IOCTL | Open point | Missing evidence | Effect on the x64 driver |
 | --- | --- | --- | --- |
-| `0x00222C00`, `0x00222C04` | Buzzer pulse, conditional delay and 32-bit limit are not reproduced; the flag is stored but unused | None. Parity decision | Long waits are possible that the original never makes |
+| `0x00222C00`, `0x00222C04` | Buzzer pulse and conditional delay are not reproduced; the flag is stored but unused. On `feature/common-buffer-pool-20261230` the wait is limited to 214748 ms since `012e0a9` | None. Parity decision | On this branch, long waits are possible that the original never makes |
 | `0x0022303C` | Never run on x64 hardware | One approved same-value test on a suitable register | Decides whether the case is ported to the feature branch |
 | `0xCFDC2110` | Several opcodes are rejected, including family 1 `0x92` and family 2 `0x03` | Captured requests with length, opcode and status, plus the firmware response to the 130-byte form | The gate stays closed for these opcodes |
 | `0xCFDC2138` | Only the one-channel, 15-byte form is accepted | A captured multi-channel request with its MAM sequence | Multi-channel requests fail |
