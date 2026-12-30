@@ -116,11 +116,13 @@ branch `feature/common-buffer-pool-20261230`. DMA uses a driver-owned 16 MiB
 pool. Hardware batch 11/11, sweep 24/24, native XStream suite 14 PASS, 0 FAIL,
 3 SKIP. Candidate 1 (oem115.inf) and oem100 remain in the Driver Store.
 
-**Installed now:** oem123.inf / 0.2026.1230.8, source `b183332`. It masks the board
-interrupts on stop and binds registered transfers to their handle (R8, R10, R11).
-Hardware batch 11/11, native suite 21 PASS, 0 FAIL, 1 SKIP.
+**Installed now:** oem124.inf / 0.2026.1230.9, source `7e5271e`. It delivers a transfer
+that completes together with a board error, as the original does (R5). Hardware batch
+11/11, native suite 21 PASS, 0 FAIL, 1 SKIP.
 
-**Before that:** oem122.inf / 0.2026.1230.7, source `012e0a9`. It clears a stale
+**Before that:** oem123.inf / 0.2026.1230.8, source `b183332`. It masks the board
+interrupts on stop and binds registered transfers to their handle (R8, R10, R11), with
+the same results. oem122.inf / 0.2026.1230.7, source `012e0a9`. It clears a stale
 completion bit before GO and limits client wait times (R4, R9), with the same results.
 
 **Earlier:** oem121.inf / 0.2026.1230.6, source `354a847`. It restricts who can

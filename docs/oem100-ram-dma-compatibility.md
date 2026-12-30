@@ -1342,3 +1342,40 @@ mutex is released.
 
 Not tested: a power-down. The driver closes admission there but does not mask the board.
 The original does. An MTT request with the new page locking was only tested offline.
+
+### Completion together with a board error (2026-12-30)
+
+Commit `7e5271e` fixes review finding R5. The owner chose the behaviour of the original.
+Package 0.2026.1230.9 is installed as oem124.inf since 22:58:
+
+    SYS 31AD960A58998A8AFDD418653F02D60B0AD8481BDA34A3D9B11A5B4327AEB4BC
+    INF 72D9B20ADB5643986383220096E81C3C1CEB880C0C92166299CC4BBC339138CA
+    CAT 1FDC3151BF340FDF3641C60348CE8E53BF2F45E889F681C8800B2FC44EDA5A30
+
+Rollback: `pnputil /delete-driver oem124.inf /uninstall`. The device then uses
+0.2026.1230.8 (oem123.inf).
+
+One interrupt can carry the completion bit and an ERRS event. The driver treated that
+transfer as unknown: the request timed out after 5 s and all further DMA was refused until
+a driver reload. The same error one interrupt earlier or later had no such effect. The
+original DPC `0x11390` evaluates its sources independently.
+
+The completion now counts. The client gets the data and learns of the error through
+CFDC218C and CFDC2194, as before. The data of such a transfer may be wrong, as with the
+original. The driver writes one trace line for this case.
+
+Unchanged: a completion before GO, a transfer without completion, and a board that reads
+as all ones still end in quarantine.
+
+| Check | Result |
+| --- | --- |
+| Offline: real ISR and DPC with a register model, new `tests/dry/test-interrupt-service.ps1` | 16/16 PASS |
+| The same test against `b183332` | shows the defect |
+| All other offline suites, release build | PASS, no warnings |
+| Safe hardware batch, before and after XStream | 11/11 PASS |
+| Transfer ownership and access test on the scope | PASS, identical to 0.2026.1230.8 |
+| Native XStream suite | 21 PASS, 0 FAIL, 1 SKIP |
+| Recorded XStream requests | 21956, none failed |
+| Driver messages during the suite, filter checked with a known message | no completion with a board error, no quarantine |
+
+Not tested on the scope: the error case itself, because it must not be forced.
