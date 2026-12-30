@@ -11,7 +11,7 @@
 ' Every setting changed here is restored at the end. Exit code 1 means a failure.
 Option Explicit
 Dim app, acq, hor, c1, outFile, passed, failed, skipped, lastSum
-Dim v0, o0, h0, m0, t0, cp0, bw0, er0
+Dim v0, o0, h0, m0, t0, cp0, bw0, er0, streak
 passed = 0 : failed = 0 : skipped = 0 : lastSum = ""
 Set outFile = Nothing
 If WScript.Arguments.Named.Exists("out") Then Set outFile = CreateObject("Scripting.FileSystemObject").CreateTextFile(WScript.Arguments.Named("out"), True)
@@ -190,13 +190,20 @@ End If
 If WScript.Arguments.Named.Exists("live") Then
   If hor.HorScale.Value > 0.01 Then hor.HorScale.Value = 0.00001
   hor.MaxSamples.Value = 1000000
-  acq.TriggerMode.Value = "Auto" : t = Timer : n = 0 : good = 0
-  Do While Timer - t < CInt(Named("live", "8"))
-    WScript.Sleep 700 : n = n + 1 : If Changed(c1, d) Then good = good + 1
+  ' About two minutes after its start XStream calibrates itself and shows no new data
+  ' for about four seconds. Report such a pause, but fail if the updates do not resume.
+  acq.TriggerMode.Value = "Auto" : t = Timer : n = 0 : good = 0 : streak = 0
+  Do While Timer - t < CInt(Named("live", "8")) Or (good < n And streak < 5 And Timer - t < CInt(Named("live", "8")) + 12)
+    WScript.Sleep 700 : n = n + 1
+    If Changed(c1, d) Then
+      good = good + 1 : streak = streak + 1
+    Else
+      streak = 0
+    End If
   Loop
   d = d & " at " & hor.HorScale.Value & " s/div " & c1.VerScale.Value & " V/div MaxSamples=" & hor.MaxSamples.Value & " " & acq.TriggerMode.Value
   acq.TriggerMode.Value = "Stopped" : hor.MaxSamples.Value = m0
-  Result n > 0 And good = n, "Live acquisition keeps updating", good & " of " & n & " looks had new data, last " & d
+  Result n > 0 And (good = n Or (streak >= 5 And n - good <= 12)), "Live acquisition keeps updating", good & " of " & n & " looks had new data, the last " & streak & " in a row, last " & d
 End If
 
 ' Roll mode uses CFDC2110 0x91 and 0xA0. If the driver rejects them, XStream stops
