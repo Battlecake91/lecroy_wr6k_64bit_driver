@@ -102,14 +102,18 @@ Else
   Skip "C1 probe identity", "no /probe value"
 End If
 
+' Shows about ten periods, with the vertical range set for /vpp, before measuring.
 Sub Measure(name, engine, key)
   Dim p, e0, s0, w0, value, want
   If Not WScript.Arguments.Named.Exists(key) Then Skip name, "no /" & key & " value" : Exit Sub
   Set p = app.Measure.P1 : e0 = p.ParamEngine.Value : s0 = p.Source1.Value : w0 = p.View.Value : want = Number(Named(key, "0"))
+  If WScript.Arguments.Named.Exists("hz") Then hor.HorScale.Value = 1 / Number(Named("hz", "1000"))
+  If WScript.Arguments.Named.Exists("vpp") Then c1.VerScale.Value = Number(Named("vpp", "1")) / 3.5 : c1.VerOffset.Value = 0
   p.View.Value = True : p.ParamEngine.Value = engine : p.Source1.Value = "C1"
   acq.Acquire 2, True
   value = p.Out.Result.Value
   p.ParamEngine.Value = e0 : p.Source1.Value = s0 : p.View.Value = w0
+  hor.HorScale.Value = h0 : c1.VerScale.Value = v0 : c1.VerOffset.Value = o0
   Result Abs(value - want) <= 0.15 * Abs(want), name, value & " expected " & want
 End Sub
 Measure "C1 amplitude", "AMPL", "vpp"
