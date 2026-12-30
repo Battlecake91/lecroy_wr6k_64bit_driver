@@ -64,6 +64,8 @@ assert "LecDmaCompletionFinishCleanup" in runtime and "LecDmaRetainRuntime" in r
 for forbidden in ("MapTransferEx", "GetScatterGatherList", "MmGetPhysicalAddress", "LecSgSync"):
     assert forbidden not in runtime and forbidden not in new_acq and forbidden not in new_ioctl, forbidden
 assert "DmaSyncStage.c" not in current("driver/LecS65AcqDrv.vcxproj")
+assert "<BufferSecurityCheck>true<" in current("driver/LecS65AcqDrv.vcxproj")
+assert "<EntryPointSymbol>GsDriverEntry<" in current("driver/LecS65AcqDrv.vcxproj")
 finish = section(runtime, "\nLecDmaFinishTransfer(", "\n}\n")
 assert finish.index("LecDmaCompletionFinishCleanup") < finish.index("LecDmaCopyTransfer(runtime, Transfer, FALSE)")
 assert "#define LECS65_ENABLE_OEM100_NORMAL_RETIREMENT 0" in current("driver/LecS65Drv.h")

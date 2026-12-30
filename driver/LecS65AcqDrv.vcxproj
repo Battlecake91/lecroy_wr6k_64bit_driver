@@ -59,7 +59,7 @@
       <ExceptionHandling>false</ExceptionHandling>
       <RuntimeTypeInfo>false</RuntimeTypeInfo>
       <BasicRuntimeChecks>Default</BasicRuntimeChecks>
-      <BufferSecurityCheck>false</BufferSecurityCheck>
+      <BufferSecurityCheck>true</BufferSecurityCheck>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <AdditionalIncludeDirectories>
         $(LecWdkKmInclude);
@@ -85,7 +85,7 @@
         bufferoverflowfastfailk.lib;
         %(AdditionalDependencies)
       </AdditionalDependencies>
-      <!-- wdmsec.lib uses stack cookies; GsDriverEntry initializes them and calls DriverEntry. -->
+      <!-- /GS and wdmsec.lib use stack cookies; GsDriverEntry initializes them and calls DriverEntry. -->
       <EntryPointSymbol>GsDriverEntry</EntryPointSymbol>
       <SubSystem>Native</SubSystem>
       <Driver>Driver</Driver>
