@@ -191,6 +191,9 @@ The driver returns one 32-bit value and uses `READ_REGISTER_ULONG`.
 
 ## Generic register write: 0xCFDC21C4
 
+Refused with STATUS_ACCESS_DENIED on `feature/common-buffer-pool-20261230` since
+`fbb3469`. The original behavior is described below.
+
 Accepted forms:
 
 ```c

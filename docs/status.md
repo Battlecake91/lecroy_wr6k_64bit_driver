@@ -116,10 +116,9 @@ branch `feature/common-buffer-pool-20261230`. DMA uses a driver-owned 16 MiB
 pool. Hardware batch 11/11, sweep 24/24, native XStream suite 14 PASS, 0 FAIL,
 3 SKIP. Candidate 1 (oem115.inf) and oem100 remain in the Driver Store.
 
-**Installed now:** oem119.inf / 0.2026.1230.4, source `54dbae0`. It adds the
-roll-mode sample readout `0xCFDD219F` to the two CFDC2110 commands of 0.2026.1230.3.
-Hardware batch 11/11 before and after the roll tests, native suite including roll
-mode and 12 M samples 17 PASS, 0 FAIL, 3 SKIP.
+**Installed now:** oem121.inf / 0.2026.1230.6, source `354a847`. It restricts who can
+open the device and refuses raw register writes (R3, R7). Hardware batch 11/11, native
+suite including roll mode and 12 M samples 17 PASS, 0 FAIL, 3 SKIP.
 
 **Roll mode works:** 0.25 s/div to 1000 s/div, four channels, 4812 recorded readouts
 without a failure. Fast acquisition works afterwards without restarting XStream.

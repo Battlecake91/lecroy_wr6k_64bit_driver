@@ -1112,3 +1112,49 @@ Two observations that are not driver failures:
 Not tested: a known input signal, so the time and voltage accuracy of the roll trace
 is not verified. Also untested are long roll runs, a DMA timeout on hardware, and
 multi-channel `0xCFDD219F` requests, which XStream did not send and the driver rejects.
+
+### Device access restricted, raw register write refused (2026-12-30)
+
+Commits `fbb3469` and `354a847` fix review findings R3 and R7. Package 0.2026.1230.6 is
+installed as oem121.inf since 19:19:
+
+    SYS 618B12BAE4AE20B1F3CD685A62735F74C94EC05B3CA9EA18666EED106DE724E3
+    INF 52E425D8DEFE43F5A389E285A4F82DD5FC405A35B4F22FA1098EFE718DE807AD
+    CAT A1410430996332EABDC875F9D42B9E62650B1D6B1CC4032619622E34CA122C03
+
+Rollback: `pnputil /delete-driver oem121.inf /uninstall`. The device then uses
+0.2026.1230.5 (oem120.inf, access list without the integrity label), after that
+0.2026.1230.4 (oem119.inf). Whether a rollback to 0.2026.1230.4 also removes the
+access list from the device was not tested. XStream works with it either way.
+
+| Who opens the device | 0.2026.1230.4 | 0.2026.1230.6 |
+| --- | --- | --- |
+| Service account (LOCAL SERVICE) | opens it, commands run | cannot open it |
+| Logged-on user or administrator, read and write | commands run | commands run |
+| The same, read-only or no access requested | commands run | opens it, every command is refused |
+| The same at low integrity (sandboxed process) | not tested | no write access, every command is refused |
+| `0xCFDC21C4` raw register write | reaches the register code | refused for everyone |
+
+The table holds for the interface path, a name below it, and the device name. The
+check is `tests/hardware/test-device-access.ps1`. It uses an unaligned offset, so no
+register was written on either version.
+
+- XStream does not need `0xCFDC21C4`. It is absent from all recordings of 2026-12-30
+  and from those of the original driver. In September XStream used it to write 4, 2
+  and 1 to START, but only while the driver rejected `0x00222400`.
+- Windows labels device objects as low integrity, and PnP ignored a label stored for
+  the device. In 0.2026.1230.5 a low-integrity thread could therefore still open the
+  device for writing. The driver now sets the label itself at START_DEVICE.
+
+| Check | Result |
+| --- | --- |
+| Offline access policy test | 10/10 PASS |
+| All earlier offline suites, release build | PASS, no warnings |
+| Safe hardware batch | 11/11 PASS |
+| Native XStream suite with 12 M samples, four channels, live and roll mode | 17 PASS, 0 FAIL, 3 SKIP |
+| Recorded XStream requests on 0.2026.1230.6 | 17030, none refused |
+
+**Remaining exposure.** Any normal program of the logged-on user can still send the
+commands that XStream uses, and read registers. XStream runs with the same rights, so
+the driver cannot tell them apart by account. Not tested: a second interactive user, a
+remote desktop session, and a PC restart with this package.
