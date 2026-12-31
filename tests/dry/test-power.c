@@ -47,9 +47,9 @@ static LECS65_DEVICE_EXTENSION Ext;
 static DEVICE_OBJECT Device = { &Ext };
 static NTSTATUS LockResult, BusStatus, RequestStatus, ProbeStatus;
 static char Log[512];
-static int Checks, Failures, Errors, Stepwise, Mutex, Region, Powered, Beeps, Closed, Announced, Late, Delays;
+static int Checks, Failures, Errors, Stepwise, Mutex, Region, Powered, Beeps, Closed, Announced, Late, Delays, Dead, StopAt;
 static DEVICE_OBJECT Physical = { NULL }, Lower = { NULL };
-static IRP DeviceIrps[8]; static int DeviceIrpCount;
+static IRP Request, DeviceIrps[8]; static int DeviceIrpCount;
 static PIRP BusQueue, RequestQueue; static PIO_WORKITEM_ROUTINE WorkQueue;
 
 static void Note(const char* text) { strcat(Log, text); strcat(Log, " "); }
@@ -123,6 +123,13 @@ static NTSTATUS LecRunLegacyStartupProbe(PLECS65_DEVICE_EXTENSION d)
     if (!Powered || !Mutex || !d->DmaHardwareUnavailable) Wrong("probe conditions");
     Beeps++; Note("probe"); return ProbeStatus;
 }
+/* A board that needs Dead attempts until START works. */
+static NTSTATUS LecStartBoard(PLECS65_DEVICE_EXTENSION d)
+{
+    if (!Powered || !Mutex || !d->DmaHardwareUnavailable) Wrong("START conditions");
+    if (Dead == 0) return STATUS_SUCCESS;
+    Dead--; return STATUS_DEVICE_NOT_READY;
+}
 static NTSTATUS LecRestoreHardwareState(PLECS65_DEVICE_EXTENSION d)
 {
     if (!Powered || !Mutex) Wrong("restore conditions");
@@ -141,7 +148,7 @@ static void LecSignalLegacyResume(PLECS65_DEVICE_EXTENSION d) { if (!d->IoAdmiss
 #define PoStartNextPowerIrp(i) ((void)0)
 #define PoSetPowerState(d, t, s) (Announced = (int)(s).DeviceState - 1, (s))
 #define KeFlushQueuedDpcs() Note("flush")
-#define KeDelayExecutionThread(m, a, t) (Delays++, (t)->QuadPart == -2500000LL ? 0 : (Wrong("delay"), 0))
+#define KeDelayExecutionThread(m, a, t) Delay((t)->QuadPart)
 #define KeWaitForSingleObject(o, a, b, c, d) (Mutex++)
 #define KeReleaseMutex(o, w) (Mutex--)
 #define KeSetEvent(o, a, b) (*(o) = 1)
@@ -155,6 +162,16 @@ static void LecSignalLegacyResume(PLECS65_DEVICE_EXTENSION d) { if (!d->IoAdmiss
 #define LecTrace(...) ((void)0)
 #pragma warning(disable: 4100 4152)
 #define LECS65_POWER_UP_RETRIES 40
+#define LECS65_START_RETRIES 40
+static VOID LecCloseIoAdmission(PLECS65_DEVICE_EXTENSION DevExt, BOOLEAN Resume);
+static NTSTATUS Delay(LONGLONG interval)
+{
+    if (interval != -2500000LL) Wrong("delay");
+    if (Mutex) Wrong("STOP is blocked during the delay");
+    if (Request.Completed) Wrong("released while the board is not ready");
+    if (++Delays == StopAt) LecCloseIoAdmission(&Ext, FALSE);
+    return STATUS_SUCCESS;
+}
 #define LECS65_POWER_UP_RETRY_MS 250
 static VOID LecPowerUpRetryWorker(PDEVICE_OBJECT DeviceObject, PVOID Context);
 #include "extracted.inc"
@@ -173,9 +190,8 @@ static void Reset(void)
     Ext.Self = &Device; Ext.PhysicalDeviceObject = &Physical; Ext.LowerDeviceObject = &Lower; Ext.PowerUpWorkItem = &Ext;
     Ext.Started = TRUE; Ext.IoAdmissionOpen = 1; Ext.InterruptEnableShadow = 0x0E;
     LockResult = BusStatus = RequestStatus = ProbeStatus = STATUS_SUCCESS; Powered = 1;
-    BusQueue = RequestQueue = NULL; WorkQueue = NULL; Stepwise = 0; Mutex = Region = Closed = Announced = Late = Delays = 0;
+    BusQueue = RequestQueue = NULL; WorkQueue = NULL; Stepwise = 0; Mutex = Region = Closed = Announced = Late = Delays = Dead = StopAt = 0;
 }
-static IRP Request;
 static NTSTATUS Send(UCHAR minor, POWER_STATE_TYPE type, int state)
 {
     memset(&Request, 0, sizeof(Request)); Log[0] = 0;
@@ -254,6 +270,17 @@ int main(void)
     while (Late) (void)Step();
     RequestStatus = STATUS_INSUFFICIENT_RESOURCES; while (Step()) { }
     Check(Request.Completed == 1 && Request.Locked == 0 && Ext.SystemPowerIrp == NULL && !Admitted(), "an attempt that cannot be sent ends the wake");
+
+    Reset(); (void)System(PowerSystemSleeping3, SLEEP("3")); Dead = 5; Beeps = 0;
+    Check(System(PowerSystemWorking, WAKE) && Delays == 5 && Beeps == 1 && Admitted(), "a board whose START works late is set up once, when it is ready");
+    (void)System(PowerSystemSleeping3, SLEEP("3")); Dead = LECS65_START_RETRIES; Delays = 0;
+    Check(System(PowerSystemWorking, WAKE) && Delays == LECS65_START_RETRIES && Admitted(), "every wake has all its START attempts");
+    (void)System(PowerSystemSleeping3, SLEEP("3")); Dead = 1000; Delays = 0; ProbeStatus = STATUS_UNSUCCESSFUL;
+    Check(System(PowerSystemWorking, "busS0 busD0 probe ") && Delays == LECS65_START_RETRIES && !Admitted(), "a board that never starts ends with the failure signal and stays closed");
+    Dead = 0; ProbeStatus = STATUS_SUCCESS;
+    Check(System(PowerSystemSleeping3, "flush busD3 busS3 ") && System(PowerSystemWorking, WAKE) && Admitted(), "and gets a new chance after the next sleep");
+    Reset(); (void)System(PowerSystemSleeping3, SLEEP("3")); Dead = 1000; StopAt = 3;
+    Check(System(PowerSystemWorking, "busS0 busD0 ") && Delays == 3 && Dead == 1000 - 3 && !Admitted(), "STOP between two START attempts ends them");
 
     Reset(); (void)System(PowerSystemSleeping3, SLEEP("3")); LecCloseIoAdmission(&Ext, FALSE);
     Check(System(PowerSystemWorking, "busS0 ") && !Admitted(), "after STOP a wake does not touch the board");

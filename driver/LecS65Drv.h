@@ -359,6 +359,7 @@ NTSTATUS LecHandleStartDevice(
     );
 
 NTSTATUS LecRunLegacyStartupProbe(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
+NTSTATUS LecStartBoard(_In_ PLECS65_DEVICE_EXTENSION DevExt);
 /* After the startup probe, to bring the board back after a loss of power. */
 NTSTATUS LecRestoreHardwareState(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
 VOID LecSignalLegacyResume(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);

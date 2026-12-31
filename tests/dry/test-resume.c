@@ -111,6 +111,15 @@ int main(void)
     Reset(0, 0, 0); *(ULONG*)Bar0 = 0xFFFFFFFF;
     Check(LecRunLegacyStartupProbe(&Dev) == STATUS_DEVICE_NOT_CONNECTED && strcmp(Log, "w0:000=1 100us r0:000 ") == 0, "a board that does not answer is not touched further");
 
+    Reset(0, 0, 0); *(ULONG*)Bar0 = 0x41;
+    Check(LecStartBoard(&Dev) == STATUS_SUCCESS && strcmp(Log, "r0:000 w0:000=1 100us r0:000 ") == 0, "a START attempt is silent and touches only START");
+    Reset(0, 0, 0); *(ULONG*)Bar0 = 0x40;
+    Check(LecStartBoard(&Dev) == STATUS_DEVICE_NOT_READY && strcmp(Log, "r0:000 w0:000=1 100us r0:000 ") == 0, "it fails silently while bit 0 stays clear");
+    Reset(0, 0, 0); *(ULONG*)Bar0 = 0xFFFFFFFF;
+    Check(LecStartBoard(&Dev) == STATUS_DEVICE_NOT_CONNECTED, "and while the board does not answer");
+    Reset(0, 0, 0); Dev.Started = FALSE;
+    Check(!NT_SUCCESS(LecStartBoard(&Dev)) && Log[0] == 0, "a device that is not started is not touched");
+
     printf("%d checks, %d failed\n", Checks, Failures);
     return Failures == 0 ? 0 : 1;
 }

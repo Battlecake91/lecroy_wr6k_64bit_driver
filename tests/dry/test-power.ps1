@@ -8,5 +8,5 @@ param()
 $ErrorActionPreference = "Stop"
 & (Join-Path $PSScriptRoot "build-extracted-test.ps1") -Name "test-power" -SourceFile "Power.c" -Functions @(
     "Driver.c:LecCloseIoAdmission", "Driver.c:LecOpenIoAdmission", "Driver.c:LecEnterIoctl", "Driver.c:LecLeaveIoctl",
-    "LecPowerDown", "LecPowerUp", "LecPowerUpWorker", "LecDevicePoweredUp", "LecDevicePowerDone",
+    "LecPowerDown", "LecPowerUpDelay", "LecPowerUp", "LecPowerUpWorker", "LecDevicePoweredUp", "LecDevicePowerDone",
     "LecRequestDevicePower", "LecPowerUpRetryWorker", "LecSystemWorking", "LecForwardPowerUp", "LecSetPower", "LecS65Power")

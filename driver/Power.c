@@ -13,11 +13,13 @@
  */
 
 /*
- * After sleep the board may not answer on the bus yet. PCI.SYS compares its identity
- * once for each D0 request. On the first test the request failed after 90 ms with
- * STATUS_NO_SUCH_DEVICE, and the board answered at the next attempt minutes later.
+ * After sleep the board needs time, in two steps. PCI.SYS compares its identity once
+ * for each D0 request and failed the first one after 90 ms with
+ * STATUS_NO_SUCH_DEVICE. The second one, 350 ms after the wake, succeeded, but START
+ * bit 0 did not stay set yet. Both steps are repeated.
  */
 #define LECS65_POWER_UP_RETRIES 40
+#define LECS65_START_RETRIES 40
 #define LECS65_POWER_UP_RETRY_MS 250
 
 /*
@@ -43,6 +45,18 @@ LecPowerDown(
     KeFlushQueuedDpcs();
 }
 
+static
+VOID
+LecPowerUpDelay(
+    VOID
+    )
+{
+    LARGE_INTEGER interval;
+
+    interval.QuadPart = -10000LL * LECS65_POWER_UP_RETRY_MS;
+    (VOID)KeDelayExecutionThread(KernelMode, FALSE, &interval);
+}
+
 /* PASSIVE_LEVEL, with the device back in D0. */
 static
 VOID
@@ -51,13 +65,22 @@ LecPowerUp(
     )
 {
     NTSTATUS status = STATUS_DEVICE_NOT_READY;
+    ULONG retries = LECS65_START_RETRIES;
 
     /*
-     * Held until the board is ready. STOP and REMOVE close the admission first,
-     * so they wait here before they unmap the registers. If they came first,
-     * ResumePending is clear.
+     * Held while the board is touched. STOP and REMOVE close the admission first,
+     * so they wait here before they unmap the registers. If they came first, also
+     * between two attempts, ResumePending is clear.
      */
     KeWaitForSingleObject(&DevExt->IoLifecycleMutex, Executive, KernelMode, FALSE, NULL);
+    while (DevExt->ResumePending && DevExt->Started && !DevExt->DmaUnknownActive &&
+        retries != 0 && !NT_SUCCESS(LecStartBoard(DevExt))) {
+        retries--;
+        KeReleaseMutex(&DevExt->IoLifecycleMutex, FALSE);
+        LecPowerUpDelay();
+        KeWaitForSingleObject(&DevExt->IoLifecycleMutex, Executive, KernelMode, FALSE, NULL);
+    }
+
     if (DevExt->ResumePending && DevExt->Started && !DevExt->DmaUnknownActive) {
         status = LecRunLegacyStartupProbe(DevExt);
         if (NT_SUCCESS(status)) {
@@ -200,13 +223,10 @@ LecPowerUpRetryWorker(
 {
     PLECS65_DEVICE_EXTENSION devExt = DeviceObject->DeviceExtension;
     PIRP irp = devExt->SystemPowerIrp;
-    LARGE_INTEGER interval;
 
     UNREFERENCED_PARAMETER(Context);
 
-    interval.QuadPart = -10000LL * LECS65_POWER_UP_RETRY_MS;
-    (VOID)KeDelayExecutionThread(KernelMode, FALSE, &interval);
-
+    LecPowerUpDelay();
     if (!NT_SUCCESS(LecRequestDevicePower(devExt, irp, PowerDeviceD0))) {
         PoStartNextPowerIrp(irp);
         IoReleaseRemoveLock(&devExt->RemoveLock, irp);

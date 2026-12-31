@@ -152,6 +152,39 @@ LecLegacyBuzzerPulse(
     WRITE_REGISTER_ULONG(buzzer, 0);
 }
 
+/*
+ * One silent START attempt, for a board that has just got its power back. The
+ * startup probe follows once this succeeds.
+ */
+NTSTATUS
+LecStartBoard(
+    _In_ PLECS65_DEVICE_EXTENSION DevExt
+    )
+{
+    volatile ULONG* start;
+    LARGE_INTEGER interval;
+    ULONG before;
+    ULONG raw;
+
+    if (!DevExt->Started || DevExt->Bar[0] == NULL ||
+        DevExt->BarLength[0] < LECS65_BAR0_START_OFFSET + sizeof(ULONG)) {
+        return STATUS_DEVICE_CONFIGURATION_ERROR;
+    }
+
+    start = (volatile ULONG*)(DevExt->Bar[0] + LECS65_BAR0_START_OFFSET);
+    before = READ_REGISTER_ULONG(start);
+    WRITE_REGISTER_ULONG(start, 1);
+
+    interval.QuadPart = -1000LL; /* 100 us */
+    (VOID)KeDelayExecutionThread(KernelMode, FALSE, &interval);
+
+    raw = READ_REGISTER_ULONG(start);
+    LecTrace("POWER: START 0x%08X -> 0x%08X\n", before, raw);
+
+    if (raw == 0xFFFFFFFFUL) return STATUS_DEVICE_NOT_CONNECTED;
+    return (raw & 1UL) != 0 ? STATUS_SUCCESS : STATUS_DEVICE_NOT_READY;
+}
+
 NTSTATUS
 LecRunLegacyStartupProbe(
     _Inout_ PLECS65_DEVICE_EXTENSION DevExt
