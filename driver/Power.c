@@ -89,7 +89,6 @@ LecPowerUp(
         if (NT_SUCCESS(status)) {
             DevExt->ResumePending = FALSE;
             LecOpenIoAdmission(DevExt);
-            LecSignalLegacyResume(DevExt);
         }
     }
     KeReleaseMutex(&DevExt->IoLifecycleMutex, FALSE);
@@ -183,6 +182,8 @@ LecDevicePowerDone(
         return;
     }
 
+    /* Also if the board is lost. The client then reports an error. */
+    LecSignalLegacyResume(devExt);
     IoReleaseRemoveLock(&devExt->RemoveLock, irp);
     IoCompleteRequest(irp, IO_NO_INCREMENT);
 }
@@ -228,6 +229,7 @@ LecPowerUpRetryWorker(
 
     LecPowerUpDelay();
     if (!NT_SUCCESS(LecRequestDevicePower(devExt, irp, PowerDeviceD0))) {
+        LecSignalLegacyResume(devExt);
         PoStartNextPowerIrp(irp);
         IoReleaseRemoveLock(&devExt->RemoveLock, irp);
         IoCompleteRequest(irp, IO_NO_INCREMENT);
@@ -255,6 +257,7 @@ LecSystemWorking(
         return STATUS_MORE_PROCESSING_REQUIRED;
     }
 
+    LecSignalLegacyResume(devExt);
     PoStartNextPowerIrp(Irp);
     IoReleaseRemoveLock(&devExt->RemoveLock, Irp);
     return STATUS_CONTINUE_COMPLETION;
@@ -300,6 +303,8 @@ LecSetPower(
         if (DevExt->ResumePending) {
             return LecForwardPowerUp(DevExt, Irp, LecSystemWorking);
         }
+        /* The system asked about sleep and then stayed awake. */
+        LecSignalLegacyResume(DevExt);
     }
     else if (State.SystemState == PowerSystemShutdown) {
         LecPowerDown(DevExt, FALSE);
@@ -348,6 +353,14 @@ LecS65Power(
             Irp,
             stack->Parameters.Power.Type,
             stack->Parameters.Power.State);
+    }
+
+    /* Applications still run at this point, unlike when the power goes down. */
+    if (stack->MinorFunction == IRP_MN_QUERY_POWER &&
+        stack->Parameters.Power.Type == SystemPowerState &&
+        stack->Parameters.Power.State.SystemState > PowerSystemWorking &&
+        stack->Parameters.Power.State.SystemState < PowerSystemShutdown) {
+        LecPauseLegacyClient(devExt);
     }
 
     PoStartNextPowerIrp(Irp);

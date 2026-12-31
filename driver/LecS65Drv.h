@@ -68,6 +68,7 @@ struct _LECS65_DMA_RUNTIME;
 /* The original multiplies milliseconds by 10000 in 32 bits. Its longest
  * relative wait is therefore 2^31 units of 100 ns. */
 #define LECS65_MAX_LEGACY_WAIT_MS        214748UL
+#define LECS65_CLIENT_PAUSE_MS           30000UL
 #define LECS65_IOCTL_SET_FLAG_BYTE       ((ULONG)0x00222C04)
 #define LECS65_IOCTL_SET_TRACE_CONTROL   ((ULONG)0x00223000)
 #define LECS65_IOCTL_QUERY_BUFFER_A      ((ULONG)0x00223004)
@@ -296,6 +297,7 @@ typedef struct _LECS65_DEVICE_EXTENSION {
     PKEVENT LegacyEvent2;
     PKEVENT LegacyEvent3;
     PKEVENT LegacyEvent4;
+    BOOLEAN LegacyClientPaused; /* asked before sleep; under LegacyEventLock */
     UCHAR LegacyFlagByte;
     UCHAR ReservedLegacy;
     USHORT LegacyCommandPendingMask;
@@ -362,6 +364,7 @@ NTSTATUS LecRunLegacyStartupProbe(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
 NTSTATUS LecStartBoard(_In_ PLECS65_DEVICE_EXTENSION DevExt);
 /* After the startup probe, to bring the board back after a loss of power. */
 NTSTATUS LecRestoreHardwareState(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
+VOID LecPauseLegacyClient(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
 VOID LecSignalLegacyResume(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
 
 VOID LecDisableInterfaces(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);

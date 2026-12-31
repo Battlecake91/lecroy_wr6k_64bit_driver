@@ -136,7 +136,8 @@ static NTSTATUS LecRestoreHardwareState(PLECS65_DEVICE_EXTENSION d)
     d->DmaHardwareUnavailable = 0; d->InterruptEnableShadow = d->ResumeInterruptMask;
     Note("restore"); return STATUS_SUCCESS;
 }
-static void LecSignalLegacyResume(PLECS65_DEVICE_EXTENSION d) { if (!d->IoAdmissionOpen) Wrong("client told before the device is open"); Note("signal"); }
+static void LecPauseLegacyClient(PLECS65_DEVICE_EXTENSION d) { if (d->Started && !d->IoAdmissionOpen) Wrong("client asked after the device closed"); if (Mutex) Wrong("asked under the mutex"); Note("pause"); }
+static void LecSignalLegacyResume(PLECS65_DEVICE_EXTENSION d) { Note(d->IoAdmissionOpen ? "signal" : "signal-closed"); }
 
 #define IoGetCurrentIrpStackLocation(i) (&(i)->Stack)
 #define IoAcquireRemoveLock(l, i) ((i)->Locked += NT_SUCCESS(LockResult), LockResult)
@@ -245,14 +246,14 @@ int main(void)
     Check(Region == 0, "which ends with the request");
 
     Reset(); ProbeStatus = STATUS_UNSUCCESSFUL;
-    Check(System(PowerSystemSleeping3, SLEEP("3")) && System(PowerSystemWorking, "busS0 busD0 probe ") && !Admitted(), "a board that does not answer stays closed");
+    Check(System(PowerSystemSleeping3, SLEEP("3")) && System(PowerSystemWorking, "busS0 busD0 probe signal-closed ") && !Admitted(), "a board that does not answer stays closed, and the client is told");
     ProbeStatus = STATUS_SUCCESS;
     Check(System(PowerSystemSleeping3, "flush busD3 busS3 ") && System(PowerSystemWorking, WAKE) && Admitted() && Ext.InterruptEnableShadow == 0x0E, "the next sleep tries again with the first mask");
 
     Reset(); BusStatus = STATUS_SUCCESS;
     (void)System(PowerSystemSleeping3, SLEEP("3")); BusStatus = STATUS_UNSUCCESSFUL; Beeps = 0;
     (void)System(PowerSystemWorking, "");
-    Check(Request.Completed == 1 && Request.Locked == 0 && Delays == LECS65_POWER_UP_RETRIES && !Beeps && !Admitted(), "a power-up that never succeeds ends and does not touch the board");
+    Check(Request.Completed == 1 && Request.Locked == 0 && Delays == LECS65_POWER_UP_RETRIES && !Beeps && strstr(Log, "busD0 signal-closed ") && !Admitted(), "a power-up that never succeeds ends and does not touch the board");
     BusStatus = STATUS_SUCCESS;
     Check(System(PowerSystemSleeping3, "flush busD3 busS3 ") && System(PowerSystemWorking, WAKE) && Admitted(), "the next sleep starts afresh");
 
@@ -269,52 +270,57 @@ int main(void)
     (void)Send(IRP_MN_SET_POWER, SystemPowerState, PowerSystemWorking);
     while (Late) (void)Step();
     RequestStatus = STATUS_INSUFFICIENT_RESOURCES; while (Step()) { }
-    Check(Request.Completed == 1 && Request.Locked == 0 && Ext.SystemPowerIrp == NULL && !Admitted(), "an attempt that cannot be sent ends the wake");
+    Check(Request.Completed == 1 && Request.Locked == 0 && Ext.SystemPowerIrp == NULL && strcmp(Log, "busS0 busD0 signal-closed ") == 0 && !Admitted(), "an attempt that cannot be sent ends the wake");
 
     Reset(); (void)System(PowerSystemSleeping3, SLEEP("3")); Dead = 5; Beeps = 0;
     Check(System(PowerSystemWorking, WAKE) && Delays == 5 && Beeps == 1 && Admitted(), "a board whose START works late is set up once, when it is ready");
     (void)System(PowerSystemSleeping3, SLEEP("3")); Dead = LECS65_START_RETRIES; Delays = 0;
     Check(System(PowerSystemWorking, WAKE) && Delays == LECS65_START_RETRIES && Admitted(), "every wake has all its START attempts");
     (void)System(PowerSystemSleeping3, SLEEP("3")); Dead = 1000; Delays = 0; ProbeStatus = STATUS_UNSUCCESSFUL;
-    Check(System(PowerSystemWorking, "busS0 busD0 probe ") && Delays == LECS65_START_RETRIES && !Admitted(), "a board that never starts ends with the failure signal and stays closed");
+    Check(System(PowerSystemWorking, "busS0 busD0 probe signal-closed ") && Delays == LECS65_START_RETRIES && !Admitted(), "a board that never starts ends with the failure signal and stays closed");
     Dead = 0; ProbeStatus = STATUS_SUCCESS;
     Check(System(PowerSystemSleeping3, "flush busD3 busS3 ") && System(PowerSystemWorking, WAKE) && Admitted(), "and gets a new chance after the next sleep");
     Reset(); (void)System(PowerSystemSleeping3, SLEEP("3")); Dead = 1000; StopAt = 3;
-    Check(System(PowerSystemWorking, "busS0 busD0 ") && Delays == 3 && Dead == 1000 - 3 && !Admitted(), "STOP between two START attempts ends them");
+    Check(System(PowerSystemWorking, "busS0 busD0 signal-closed ") && Delays == 3 && Dead == 1000 - 3 && !Admitted(), "STOP between two START attempts ends them");
 
     Reset(); (void)System(PowerSystemSleeping3, SLEEP("3")); LecCloseIoAdmission(&Ext, FALSE);
-    Check(System(PowerSystemWorking, "busS0 ") && !Admitted(), "after STOP a wake does not touch the board");
+    Check(System(PowerSystemWorking, "signal-closed busS0 ") && !Admitted(), "after STOP a wake does not touch the board");
     Reset(); (void)System(PowerSystemSleeping3, SLEEP("3")); Stepwise = 1;
     (void)Send(IRP_MN_SET_POWER, SystemPowerState, PowerSystemWorking);
     while (!WorkQueue) (void)Step();
     LecCloseIoAdmission(&Ext, FALSE); while (Step()) { }
-    Check(Request.Completed == 1 && strcmp(Log, "busS0 busD0 ") == 0 && !Admitted(), "nor if STOP comes just before the set-up");
+    Check(Request.Completed == 1 && strcmp(Log, "busS0 busD0 signal-closed ") == 0 && !Admitted(), "nor if STOP comes just before the set-up");
 
     Reset(); Ext.DmaUnknownActive = 1;
-    Check(System(PowerSystemSleeping3, SLEEP("3")) && System(PowerSystemWorking, "busS0 busD0 ") && !Admitted(), "a quarantine survives sleep");
+    Check(System(PowerSystemSleeping3, SLEEP("3")) && System(PowerSystemWorking, "busS0 busD0 signal-closed ") && !Admitted(), "a quarantine survives sleep");
 
     Reset(); RequestStatus = STATUS_INSUFFICIENT_RESOURCES;
     Check(System(PowerSystemSleeping3, "mask flush busS3 ") && !Admitted(), "without memory the board is still masked before sleep");
-    Check(System(PowerSystemWorking, "busS0 ") && !Admitted(), "and the wake ends without the board");
+    Check(System(PowerSystemWorking, "busS0 signal-closed ") && !Admitted(), "and the wake ends without the board");
 
     Reset(); Ext.Started = FALSE; Ext.IoAdmissionOpen = 0;
-    Check(System(PowerSystemSleeping3, "busS3 ") && System(PowerSystemWorking, "busS0 "), "a device that never started is left alone");
+    Check(System(PowerSystemSleeping3, "busS3 ") && System(PowerSystemWorking, "signal-closed busS0 "), "a device that never started is left alone");
 
     Reset();
-    Check(System(PowerSystemWorking, "busS0 ") && Admitted(), "return to work without sleep is only forwarded");
+    Check(System(PowerSystemWorking, "signal busS0 ") && Admitted(), "return to work without sleep only tells the client");
     Check(Power(IRP_MN_SET_POWER, DevicePowerState, PowerDeviceD0, "busD0 ") && Admitted(), "so is a device power-up without power-down");
     for (state = PowerDeviceD1; state <= PowerDeviceD3; state++) {
         char expected[64]; Reset(); sprintf(expected, "mask flush busD%d ", state - 1);
         Check(Power(IRP_MN_SET_POWER, DevicePowerState, state, expected) && !Admitted() &&
-            Power(IRP_MN_SET_POWER, DevicePowerState, PowerDeviceD0, "busD0 probe restore signal ") && Admitted(), "a device power change alone does the same");
+            Power(IRP_MN_SET_POWER, DevicePowerState, PowerDeviceD0, "busD0 probe restore ") && Admitted(), "a device power change alone does the same");
     }
 
     Reset();
     Check(System(PowerSystemShutdown, "mask flush busS5 ") && !Admitted() && !Ext.ResumePending, "shutdown drains, masks the board and forwards");
     Check(System(PowerSystemShutdown, "flush busS5 "), "a second announcement does not touch the board");
-    Check(System(PowerSystemWorking, "busS0 ") && !Admitted(), "nothing reopens the device after a shutdown");
+    Check(System(PowerSystemWorking, "signal-closed busS0 ") && !Admitted(), "nothing reopens the device after a shutdown");
     Reset();
-    Check(Power(IRP_MN_QUERY_POWER, SystemPowerState, PowerSystemSleeping3, "busS3 ") && Admitted(), "a question about sleep changes nothing");
+    for (state = PowerSystemSleeping1; state <= PowerSystemHibernate; state++) {
+        char expected[64]; sprintf(expected, "pause busS%d ", state - 1);
+        Check(Power(IRP_MN_QUERY_POWER, SystemPowerState, state, expected) && Admitted(), "a question about sleep only pauses the client");
+    }
+    Check(Power(IRP_MN_QUERY_POWER, SystemPowerState, PowerSystemShutdown, "busS5 ") && Power(IRP_MN_QUERY_POWER, SystemPowerState, PowerSystemWorking, "busS0 ") &&
+        Power(IRP_MN_QUERY_POWER, DevicePowerState, PowerDeviceD3, "busD3 ") && Admitted(), "other questions do not");
     Check(Power(IRP_MN_WAIT_WAKE, SystemPowerState, PowerSystemShutdown, "busS5 ") && Admitted(), "wake requests change nothing");
     LockResult = STATUS_DELETE_PENDING;
     Check(System(PowerSystemSleeping3, "") && Request.IoStatus.Status == STATUS_DELETE_PENDING && Ext.IoAdmissionOpen, "a removed device completes the request itself");

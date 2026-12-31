@@ -80,6 +80,7 @@ LecReleaseLegacyEvents(
     DevExt->LegacyEvent2 = NULL;
     DevExt->LegacyEvent3 = NULL;
     DevExt->LegacyEvent4 = NULL;
+    DevExt->LegacyClientPaused = FALSE;
 
     KeReleaseSpinLock(&DevExt->LegacyEventLock, oldIrql);
 

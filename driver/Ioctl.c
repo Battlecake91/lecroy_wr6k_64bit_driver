@@ -606,6 +606,7 @@ LecIoctlSetThreeEvents(
     DevExt->LegacyEvent2 = event2;
     DevExt->LegacyEvent3 = event3;
     DevExt->LegacyEvent4 = event4;
+    DevExt->LegacyClientPaused = FALSE;
 
     KeReleaseSpinLock(&DevExt->LegacyEventLock, oldIrql);
 
@@ -1359,9 +1360,46 @@ LecRestoreHardwareState(
 }
 
 /*
- * The first of the three events of 0x00223100, which XStream calls HibernateUp:
- * the board had no power. The original (0x138B2) signals it before it sets up the
- * board. The caller here does it when requests are accepted again.
+ * The second and third of the three events of 0x00223100, HibernateDown and
+ * HibernateDownReady: XStream stops all requests and answers. The original
+ * (0x11B70) asks only before hibernation and waits up to 30 s. Before other sleep
+ * states XStream relies on PBT_APMQUERYSUSPEND, which Windows no longer sends, and
+ * then fails with an error message after the wake. So the caller always asks.
+ */
+VOID
+LecPauseLegacyClient(
+    _Inout_ PLECS65_DEVICE_EXTENSION DevExt
+    )
+{
+    PKEVENT ready = NULL;
+    LARGE_INTEGER timeout;
+    KIRQL oldIrql;
+    NTSTATUS status;
+
+    KeAcquireSpinLock(&DevExt->LegacyEventLock, &oldIrql);
+    if (DevExt->LegacyEvent3 != NULL && DevExt->LegacyEvent4 != NULL &&
+        !DevExt->LegacyClientPaused) {
+        ready = DevExt->LegacyEvent4;
+        ObReferenceObject(ready);
+        KeClearEvent(ready);
+        DevExt->LegacyClientPaused = TRUE;
+        KeSetEvent(DevExt->LegacyEvent3, IO_NO_INCREMENT, FALSE);
+    }
+    KeReleaseSpinLock(&DevExt->LegacyEventLock, oldIrql);
+
+    if (ready == NULL) return;
+
+    timeout.QuadPart = -10000LL * LECS65_CLIENT_PAUSE_MS;
+    status = KeWaitForSingleObject(ready, Executive, KernelMode, FALSE, &timeout);
+    ObDereferenceObject(ready);
+    LecTrace("POWER: client asked to pause, status=0x%08X\n", status);
+}
+
+/*
+ * The first event, HibernateUp: a paused client sets up the board again and goes
+ * on. The original (0x138B2) signals it at every wake and before the board is set
+ * up. Without a pause XStream only keeps it and then skips the next pause. The
+ * caller here signals when requests are accepted again.
  */
 VOID
 LecSignalLegacyResume(
@@ -1371,9 +1409,10 @@ LecSignalLegacyResume(
     KIRQL oldIrql;
 
     KeAcquireSpinLock(&DevExt->LegacyEventLock, &oldIrql);
-    if (DevExt->LegacyEvent2 != NULL) {
+    if (DevExt->LegacyEvent2 != NULL && DevExt->LegacyClientPaused) {
         KeSetEvent(DevExt->LegacyEvent2, IO_NO_INCREMENT, FALSE);
     }
+    DevExt->LegacyClientPaused = FALSE;
     KeReleaseSpinLock(&DevExt->LegacyEventLock, oldIrql);
 }
 

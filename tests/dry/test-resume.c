@@ -23,14 +23,15 @@ typedef UCHAR HOST_IRQL;
 #define KeDelayExecutionThread(m, a, t) (sprintf(Log + strlen(Log), "%lldus ", -(t)->QuadPart / 10), 0)
 #define IO_NO_INCREMENT 0
 typedef struct { UCHAR* Bar[3]; ULONG BarLength[3]; BOOLEAN Started; volatile LONG DmaHardwareUnavailable, LegacyErrmShadow;
-    volatile ULONG InterruptEnableShadow; ULONG ResumeInterruptMask; int LegacyEventLock; int *LegacyEvent0, *LegacyEvent2;
+    volatile ULONG InterruptEnableShadow; ULONG ResumeInterruptMask; int LegacyEventLock; int *LegacyEvent0, *LegacyEvent2, *LegacyEvent3, *LegacyEvent4; BOOLEAN LegacyClientPaused;
     USHORT LegacyCommandPendingMask, LegacyCommandEnableMask, LegacyMamShadow[256], LegacyMamSeqShadow[256];
     BOOLEAN LegacyMamShadowInitialized, LegacyMamSeqShadowInitialized; } LECS65_DEVICE_EXTENSION, *PLECS65_DEVICE_EXTENSION;
 
 static UCHAR Bar0[0x200], Bar1[0x1000], Bar2[0x10];
 static LECS65_DEVICE_EXTENSION Dev;
 static char Log[1024];
-static int Checks, Failures, Lock, Event0, Event2;
+static int Checks, Failures, Lock, Event0, Event2, Down, Ready, Answers, References;
+typedef int* PKEVENT;
 
 static const char* Name(const volatile void* p, char* text)
 {
@@ -51,6 +52,17 @@ static void HostWrite(volatile ULONG* p, ULONG v)
 #define KeAcquireSpinLock(l, i) (*(i) = 0, Lock++)
 #define KeReleaseSpinLock(l, i) ((void)(i), Lock--)
 #define KeSetEvent(e, a, b) (*(e) = Lock)
+#define KeClearEvent(e) (*(e) = 0)
+#define ObReferenceObject(e) (References++)
+#define ObDereferenceObject(e) (References--)
+#define LECS65_CLIENT_PAUSE_MS 30000UL
+static NTSTATUS HostWait(int* e, LARGE_INTEGER* t)
+{
+    sprintf(Log + strlen(Log), "%swait%lld ", e == &Ready && !Ready && Down && !Lock && References == 1 ? "" : "WRONG-", -t->QuadPart / 10000);
+    Dev.LegacyEvent3 = Dev.LegacyEvent4 = NULL; /* the client may close its handle meanwhile */
+    return Answers ? STATUS_SUCCESS : STATUS_TIMEOUT;
+}
+#define KeWaitForSingleObject(e, a, b, c, t) HostWait((e), (t))
 #define LecTrace(...) ((void)0)
 #include "extracted.inc"
 
@@ -100,8 +112,19 @@ int main(void)
     Reset(0x0D, 0, 0);
     Check(NT_SUCCESS(LecResetLegacyInterruptState(&Dev)) && strcmp(Log, "r0:080 w0:048=0 w1:008=1 w1:008=2 w0:080=D " CLEAR) == 0, "the reset command keeps its sequence");
 
-    Reset(0, 0, 0); LecSignalLegacyResume(&Dev); Dev.LegacyEvent2 = &Event2; LecSignalLegacyResume(&Dev);
-    Check(Event2 == 1 && Event0 == 0 && Lock == 0 && Log[0] == 0, "the client learns of the wake through the first of its three events");
+    Reset(0, 0, 0); LecPauseLegacyClient(&Dev); LecSignalLegacyResume(&Dev);
+    Check(Log[0] == 0 && Lock == 0 && !Dev.LegacyClientPaused, "without a client nothing is asked");
+    for (Answers = 1; Answers >= 0; Answers--) {
+        Reset(0, 0, 0); Dev.LegacyEvent2 = &Event2; Dev.LegacyEvent3 = &Down; Dev.LegacyEvent4 = &Ready; Down = 0; Ready = 1;
+        LecPauseLegacyClient(&Dev);
+        Check(strcmp(Log, "wait30000 ") == 0 && Down == 1 && Event2 == 0 && References == 0 && Lock == 0 && Dev.LegacyClientPaused, "the client is asked once and gets 30 s, an old answer does not count");
+        Dev.LegacyEvent3 = &Down; Dev.LegacyEvent4 = &Ready; LecPauseLegacyClient(&Dev);
+        Check(strcmp(Log, "wait30000 ") == 0, "a paused client is not asked again");
+        LecSignalLegacyResume(&Dev);
+        Check(Event2 == 1 && Event0 == 0 && Lock == 0 && !Dev.LegacyClientPaused, "it learns of the wake through the first of its three events");
+        Event2 = 0; LecSignalLegacyResume(&Dev);
+        Check(Event2 == 0, "a client that is not paused gets no signal it would keep");
+    }
 
     Reset(0, 0, 0); *(ULONG*)Bar0 = 0x41;
     Check(LecRunLegacyStartupProbe(&Dev) == STATUS_SUCCESS &&
