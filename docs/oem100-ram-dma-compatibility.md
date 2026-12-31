@@ -1666,5 +1666,29 @@ short. The card check 1 s after the return to the test program passed.
 **What the user sees.** XStream is in trigger mode Stopped after the wake and measures again
 after Auto is selected. XStream does this itself: its resume handler sets the trigger mode.
 
-**Not tested.** Hibernation (S4), hybrid sleep, sleep without XStream, long sleep, and sleep
-during a self-calibration or a transfer of long records.
+**Seventh test, 14:06, XStream closed.** Same driver, 0.2026.1231.4. No bug check, the card
+worked again by itself 3.7 s after the wake, hardware batch 11/11. XStream then started and
+measured normally, native suite 21 PASS, 0 FAIL, 1 SKIP. But the way into sleep took 30 s:
+
+    13:06:07.327 POWER: minor=0x03 type=0 state=4
+    13:06:37.342 POWER: client asked to pause, status=0x00000102
+    13:06:37.347 POWER: device state D3 status=0x00000000
+
+The driver kept the events of the closed XStream until the device was stopped, so it asked a
+client that was gone and waited the full time. The wake by the timer came about 21 s after
+the set time. In the tests before it came on time. Whether the delayed sleep is the cause was
+not examined.
+
+**Unplanned sleep, 14:11 to 14:56, XStream closed.** After a timer wake without user input
+Windows sleeps again after two minutes. The test program had released its lock too early. The
+system slept for 45 minutes and was woken with the power button. The card worked, XStream
+started and measured (5 of 5 looks with new data). The hardware batch was not repeated.
+
+**Change.** `7f76b4d` releases the three events when the handle closes through which they
+were registered. This also ends a wait that is running. XStream registers them through one
+of its first handles, and those stay open until it ends. Offline tests: 15 scripts PASS, six
+deliberate faults caught. Built as 0.2026.1231.5, **not installed**.
+
+**Not tested.** Sleep during a self-calibration or a transfer of long records. Hibernation
+(S4), hybrid sleep and fast startup cannot occur on this instrument, because hibernation is
+switched off.
