@@ -1441,3 +1441,50 @@ fast enough. The sequence numbers show how many are missing:
 
 "None failed" therefore covers the recorded requests only. A failed request in a gap is
 not excluded by the recording. The suite results do not depend on it.
+
+### Endurance run and a live view starved of processor time (2026-12-31)
+
+Package 0.2026.1230.10, calibration signal on C1. The full native suite with 150 s of live
+acquisition ran in a loop from 00:06, with a restart of XStream after 30 cycles. The run
+stops at the first finding that is not explained. It stopped at 02:21 in cycle 39.
+
+| | Result |
+| --- | --- |
+| Cycles | 38 good, 1 with a FAIL |
+| Recorded XStream requests | 5423284, none failed, 0.54 % missing |
+| Driver messages about errors | none |
+| Hardware batch before and after | 11/11 each |
+| XStream | 115 to 120 MB, 1232 to 1263 handles, no trend |
+| Driver allocations (tag `LS65`) after 8.8 million | 3, together 8352 bytes |
+
+The nonpaged pool of the whole system grew from 106 MB to 141 MB. It does not belong to
+the driver, as the last row shows.
+
+The FAIL was "Live acquisition keeps updating": 170 of 190 looks had new data. Acquisition
+ran at less than half its usual rate, with pauses of up to 3.6 s, and then went on by
+itself. No request failed.
+
+**Cause: XStream did not get enough processor time.** The scope has four cores.
+
+- The Visual Studio background download ran from 02:17:38 to 02:25:30 and covers the whole
+  cycle. It used about 1.2 cores. The two cycles right after it passed.
+- The test itself took two shares. The kernel capture tool uses a full core, and XStream
+  was started by a scheduled task, which runs it below normal priority.
+- Controlled comparison: live acquisition for 11 s per step, with a hashing load below
+  normal priority switched on and off, and the state of XStream's threads sampled ten
+  times per second.
+
+| Load | Acquisitions/s, XStream below normal | Longest pause | Acquisitions/s, XStream normal | Longest pause |
+| --- | --- | --- | --- | --- |
+| none (three steps) | 46.0 to 47.6 | none | 47.0 to 47.7 | none |
+| 1 thread | 33.8 | 0.05 s | 42.4 | none |
+| 2 threads | 0 | whole step | 3.3 | 0.46 s |
+| 2 threads and disk reads | 0.7 | 11.4 s | 8.9 | 0.14 s |
+
+A pause here is a gap of more than 50 ms between two requests. The live check failed in
+the first run and passed in the second. During the pauses two to three XStream threads were
+ready and waited for a core. None was waiting inside a driver request.
+
+The test now starts XStream at normal priority, as a start from the desktop does, and runs
+the capture tool below normal. Other programs that use one or more cores can still slow the
+live view on this scope. The original driver was not compared.
