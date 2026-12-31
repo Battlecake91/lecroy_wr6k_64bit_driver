@@ -13,9 +13,9 @@ Evidence for all items: [RAM/DMA compatibility](oem100-ram-dma-compatibility.md)
 - [ ] **Qualify the pool package further.** Voltage against a
   second instrument (within 3 % of the calibration output), power-off start, Driver
   Verifier, MTT and the 2 GiB comparison. Add the new offline tests to the
-  CI workflow. The endurance run of 2026-12-31 passed 38 cycles with 5.4 million recorded
-  requests and none failed. One cycle showed a slow live view, caused by processor load
-  from another program.
+  CI workflow. The endurance run of 2026-12-31 passed 113 of 116 cycles with 16.9
+  million recorded requests and none failed. In the other three the live view paused
+  beside a background download that used the processor.
 - [x] **Roll-mode control commands.** CFDC2110 family 0 opcode `0x91` and family 1
   opcode `0xA0` are implemented and work on the scope (`2ae5773`, same
   branch).

@@ -1486,5 +1486,32 @@ the first run and passed in the second. During the pauses two to three XStream t
 ready and waited for a core. None was waiting inside a driver request.
 
 The test now starts XStream at normal priority, as a start from the desktop does, and runs
-the capture tool below normal. Other programs that use one or more cores can still slow the
-live view on this scope. The original driver was not compared.
+the capture tool below normal.
+
+**Second part, 02:39 to 07:03, with that setup.** If only the live view pauses while another
+program uses at least 60 s of processor time in the cycle, the cycle is counted and the run
+goes on, for at most four such cycles.
+
+| | Result |
+| --- | --- |
+| Cycles | 75 good, 2 with a paused live view beside the background download |
+| Recorded XStream requests | 11502271, none failed, 0.75 % missing |
+| Driver messages about errors | none |
+| Hardware batch before and after | 11/11 each |
+| XStream | 119 to 121 MB, 1228 to 1247 handles, no trend |
+| Nonpaged pool of the whole system | 138 to 145 MB |
+| Driver allocations (tag `LS65`) after 26 million | 3, together 8352 bytes, as at the start |
+
+The background download started again at 05:17:17 and ended at 05:24:18. Cycles 47 and 48
+are the two that overlap it, and the only two with a FAIL: 138 of 197 and 180 of 200 looks
+had new data. The longest pauses were 7.5 s and 6.8 s, so normal priority alone does not
+prevent them. Both cycles went on by themselves and all their other checks passed. The
+pauses again lie between a finished transfer and the next command. Thread states were not
+sampled in these two cycles. In the comparison above threads of XStream waited behind a
+below-normal load even though XStream ran at normal priority, so some of its threads
+probably use a lower priority.
+
+Over the whole night all three cycles with a paused view overlap the background download,
+and none of the other 113 failed. Two more cycles between the parts also passed. Programs
+that use one or more cores should not run during measurements on this scope. The original
+driver was not compared.
