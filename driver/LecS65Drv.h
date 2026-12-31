@@ -271,6 +271,7 @@ typedef struct _LECS65_DEVICE_EXTENSION {
     PIRP SystemPowerIrp;
     PIRP PowerUpIrp;
     PIO_WORKITEM PowerUpWorkItem;
+    ULONG PowerUpRetries;
 
     PKINTERRUPT InterruptObject;
     ULONG InterruptVector;

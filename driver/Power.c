@@ -13,6 +13,14 @@
  */
 
 /*
+ * After sleep the board may not answer on the bus yet. PCI.SYS compares its identity
+ * once for each D0 request. On the first test the request failed after 90 ms with
+ * STATUS_NO_SUCH_DEVICE, and the board answered at the next attempt minutes later.
+ */
+#define LECS65_POWER_UP_RETRIES 40
+#define LECS65_POWER_UP_RETRY_MS 250
+
+/*
  * Drain, then mask the board while it still answers. Resume says that a later
  * power-up may set it up again. Only START reopens a device after a shutdown.
  */
@@ -110,6 +118,13 @@ LecDevicePoweredUp(
     return STATUS_MORE_PROCESSING_REQUIRED;
 }
 
+static
+VOID
+LecPowerUpRetryWorker(
+    _In_ PDEVICE_OBJECT DeviceObject,
+    _In_opt_ PVOID Context
+    );
+
 /* The device power change is complete. Continue the system power IRP. */
 static
 VOID
@@ -129,6 +144,14 @@ LecDevicePowerDone(
 
     LecTrace("POWER: device state D%u status=0x%08X\n",
         (ULONG)PowerState.DeviceState - PowerDeviceD0, IoStatus->Status);
+
+    /* The system power IRP stays held, so no new power change can start. */
+    if (PowerState.DeviceState == PowerDeviceD0 && !NT_SUCCESS(IoStatus->Status) &&
+        devExt->ResumePending && devExt->PowerUpRetries != 0) {
+        devExt->PowerUpRetries--;
+        IoQueueWorkItem(devExt->PowerUpWorkItem, LecPowerUpRetryWorker, DelayedWorkQueue, NULL);
+        return;
+    }
 
     devExt->SystemPowerIrp = NULL;
     PoStartNextPowerIrp(irp);
@@ -168,6 +191,29 @@ LecRequestDevicePower(
     return status;
 }
 
+static
+VOID
+LecPowerUpRetryWorker(
+    _In_ PDEVICE_OBJECT DeviceObject,
+    _In_opt_ PVOID Context
+    )
+{
+    PLECS65_DEVICE_EXTENSION devExt = DeviceObject->DeviceExtension;
+    PIRP irp = devExt->SystemPowerIrp;
+    LARGE_INTEGER interval;
+
+    UNREFERENCED_PARAMETER(Context);
+
+    interval.QuadPart = -10000LL * LECS65_POWER_UP_RETRY_MS;
+    (VOID)KeDelayExecutionThread(KernelMode, FALSE, &interval);
+
+    if (!NT_SUCCESS(LecRequestDevicePower(devExt, irp, PowerDeviceD0))) {
+        PoStartNextPowerIrp(irp);
+        IoReleaseRemoveLock(&devExt->RemoveLock, irp);
+        IoCompleteRequest(irp, IO_NO_INCREMENT);
+    }
+}
+
 /*
  * The system works again. As in the original, its power IRP is held until the
  * device power change is complete. Requests that come earlier are refused.
@@ -184,6 +230,7 @@ LecSystemWorking(
 
     UNREFERENCED_PARAMETER(DeviceObject);
 
+    devExt->PowerUpRetries = LECS65_POWER_UP_RETRIES;
     if (NT_SUCCESS(LecRequestDevicePower(devExt, Irp, PowerDeviceD0))) {
         return STATUS_MORE_PROCESSING_REQUIRED;
     }

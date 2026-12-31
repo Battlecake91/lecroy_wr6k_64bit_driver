@@ -40,14 +40,14 @@ typedef struct {
     volatile LONG DmaHardwareUnavailable, DmaUnknownActive, IoAdmissionOpen;
     ULONG InterruptEnableShadow, ResumeInterruptMask;
     PIRP SystemPowerIrp, PowerUpIrp;
-    PVOID PowerUpWorkItem; PDEVICE_OBJECT Self, PhysicalDeviceObject, LowerDeviceObject;
+    PVOID PowerUpWorkItem; ULONG PowerUpRetries; PDEVICE_OBJECT Self, PhysicalDeviceObject, LowerDeviceObject;
 } LECS65_DEVICE_EXTENSION, *PLECS65_DEVICE_EXTENSION;
 
 static LECS65_DEVICE_EXTENSION Ext;
 static DEVICE_OBJECT Device = { &Ext };
 static NTSTATUS LockResult, BusStatus, RequestStatus, ProbeStatus;
 static char Log[512];
-static int Checks, Failures, Errors, Stepwise, Mutex, Region, Powered, Beeps, Closed, Announced;
+static int Checks, Failures, Errors, Stepwise, Mutex, Region, Powered, Beeps, Closed, Announced, Late, Delays;
 static DEVICE_OBJECT Physical = { NULL }, Lower = { NULL };
 static IRP DeviceIrps[8]; static int DeviceIrpCount;
 static PIRP BusQueue, RequestQueue; static PIO_WORKITEM_ROUTINE WorkQueue;
@@ -67,7 +67,8 @@ static void BusComplete(PIRP irp)
 {
     NTSTATUS status = STATUS_CONTINUE_COMPLETION;
     irp->IoStatus.Status = irp->Stack.Parameters.Power.Type == DevicePowerState ? BusStatus : STATUS_SUCCESS;
-    if (irp->Stack.MinorFunction == IRP_MN_SET_POWER && irp->Stack.Parameters.Power.Type == DevicePowerState && NT_SUCCESS(BusStatus))
+    if (Late && irp->Stack.Parameters.Power.Type == DevicePowerState && irp->Stack.Parameters.Power.State.DeviceState == PowerDeviceD0) { Late--; irp->IoStatus.Status = STATUS_NO_SUCH_DEVICE; }
+    if (irp->Stack.MinorFunction == IRP_MN_SET_POWER && irp->Stack.Parameters.Power.Type == DevicePowerState && NT_SUCCESS(irp->IoStatus.Status))
         Powered = irp->Stack.Parameters.Power.State.DeviceState == PowerDeviceD0;
     if (irp->Routine != NULL) status = irp->Routine(&Device, irp, irp->RoutineContext);
     else irp->Locked--;
@@ -140,6 +141,7 @@ static void LecSignalLegacyResume(PLECS65_DEVICE_EXTENSION d) { if (!d->IoAdmiss
 #define PoStartNextPowerIrp(i) ((void)0)
 #define PoSetPowerState(d, t, s) (Announced = (int)(s).DeviceState - 1, (s))
 #define KeFlushQueuedDpcs() Note("flush")
+#define KeDelayExecutionThread(m, a, t) (Delays++, (t)->QuadPart == -2500000LL ? 0 : (Wrong("delay"), 0))
 #define KeWaitForSingleObject(o, a, b, c, d) (Mutex++)
 #define KeReleaseMutex(o, w) (Mutex--)
 #define KeSetEvent(o, a, b) (*(o) = 1)
@@ -152,6 +154,9 @@ static void LecSignalLegacyResume(PLECS65_DEVICE_EXTENSION d) { if (!d->IoAdmiss
 #define ExWaitForRundownProtectionRelease(r) do { if (*(r) || !Ext.IoClosingEvent) Wrong("power-down would hang"); Closed = 1; } while (0)
 #define LecTrace(...) ((void)0)
 #pragma warning(disable: 4100 4152)
+#define LECS65_POWER_UP_RETRIES 40
+#define LECS65_POWER_UP_RETRY_MS 250
+static VOID LecPowerUpRetryWorker(PDEVICE_OBJECT DeviceObject, PVOID Context);
 #include "extracted.inc"
 
 static void Check(int ok, const char* name)
@@ -168,7 +173,7 @@ static void Reset(void)
     Ext.Self = &Device; Ext.PhysicalDeviceObject = &Physical; Ext.LowerDeviceObject = &Lower; Ext.PowerUpWorkItem = &Ext;
     Ext.Started = TRUE; Ext.IoAdmissionOpen = 1; Ext.InterruptEnableShadow = 0x0E;
     LockResult = BusStatus = RequestStatus = ProbeStatus = STATUS_SUCCESS; Powered = 1;
-    BusQueue = RequestQueue = NULL; WorkQueue = NULL; Stepwise = 0; Mutex = Region = Closed = Announced = 0;
+    BusQueue = RequestQueue = NULL; WorkQueue = NULL; Stepwise = 0; Mutex = Region = Closed = Announced = Late = Delays = 0;
 }
 static IRP Request;
 static NTSTATUS Send(UCHAR minor, POWER_STATE_TYPE type, int state)
@@ -230,7 +235,25 @@ int main(void)
 
     Reset(); BusStatus = STATUS_SUCCESS;
     (void)System(PowerSystemSleeping3, SLEEP("3")); BusStatus = STATUS_UNSUCCESSFUL; Beeps = 0;
-    Check(System(PowerSystemWorking, "busS0 busD0 ") && !Beeps && !Admitted(), "a failed power-up does not touch the board");
+    (void)System(PowerSystemWorking, "");
+    Check(Request.Completed == 1 && Request.Locked == 0 && Delays == LECS65_POWER_UP_RETRIES && !Beeps && !Admitted(), "a power-up that never succeeds ends and does not touch the board");
+    BusStatus = STATUS_SUCCESS;
+    Check(System(PowerSystemSleeping3, "flush busD3 busS3 ") && System(PowerSystemWorking, WAKE) && Admitted(), "the next sleep starts afresh");
+
+    Reset(); (void)System(PowerSystemSleeping3, SLEEP("3")); Late = 3;
+    Check(System(PowerSystemWorking, "busS0 busD0 busD0 busD0 busD0 probe restore signal ") && Delays == 3 && Admitted(), "a board that answers late is powered up again");
+    (void)System(PowerSystemSleeping3, SLEEP("3")); Late = LECS65_POWER_UP_RETRIES; Delays = 0; (void)System(PowerSystemWorking, "");
+    Check(Request.Completed == 1 && Delays == LECS65_POWER_UP_RETRIES && Admitted(), "every wake has all its attempts");
+    Reset(); (void)System(PowerSystemSleeping3, SLEEP("3")); Late = 20; Stepwise = 1;
+    (void)Send(IRP_MN_SET_POWER, SystemPowerState, PowerSystemWorking);
+    while (Late > 18) { (void)Step(); if (Request.Completed) Wrong("released while the board is still off"); }
+    LecCloseIoAdmission(&Ext, FALSE); Delays = 0; while (Step()) { }
+    Check(Request.Completed == 1 && Request.Locked == 0 && Delays <= 1 && !Admitted(), "STOP ends the attempts");
+    Reset(); (void)System(PowerSystemSleeping3, SLEEP("3")); Late = 1; Stepwise = 1;
+    (void)Send(IRP_MN_SET_POWER, SystemPowerState, PowerSystemWorking);
+    while (Late) (void)Step();
+    RequestStatus = STATUS_INSUFFICIENT_RESOURCES; while (Step()) { }
+    Check(Request.Completed == 1 && Request.Locked == 0 && Ext.SystemPowerIrp == NULL && !Admitted(), "an attempt that cannot be sent ends the wake");
 
     Reset(); (void)System(PowerSystemSleeping3, SLEEP("3")); LecCloseIoAdmission(&Ext, FALSE);
     Check(System(PowerSystemWorking, "busS0 ") && !Admitted(), "after STOP a wake does not touch the board");
