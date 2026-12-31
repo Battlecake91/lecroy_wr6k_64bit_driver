@@ -426,7 +426,9 @@ The original 2008 binary confirms the following event/control semantics:
 - `0x00222C04`: input exactly one byte; stores a device-level control flag.
 - `0xCFDC2180`: input exactly one 32-bit user event handle, no output.
 - `0xCFDC218C`: input exactly one 32-bit user event handle, no output.
-- `0x00223100`: input exactly three 32-bit user event handles, no output.
+- `0x00223100`: input exactly three 32-bit user event handles, no output. They report
+  resume, hibernation and the answer to it, see
+  [sleep and resume](original-driver-analysis.md#sleep-and-resume).
 
 The original driver references these event handles with
 `ObReferenceObjectByHandle` using `EVENT_MODIFY_STATE`, clears the referenced

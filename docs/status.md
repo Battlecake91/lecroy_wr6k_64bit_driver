@@ -116,14 +116,21 @@ branch `feature/common-buffer-pool-20261230`. DMA uses a driver-owned 16 MiB
 pool. Hardware batch 11/11, sweep 24/24, native XStream suite 14 PASS, 0 FAIL,
 3 SKIP. Candidate 1 (oem115.inf) and oem100 remain in the Driver Store.
 
-**Installed now:** oem125.inf / 0.2026.1230.10, source `c151d4b`. It masks the board
+**Installed now:** oem127.inf / 0.2026.1231.1, source `aacc607`. It adds sleep support
+(R17). Hardware batch 11/11, native suite 21 PASS, 0 FAIL, 1 SKIP. **Sleep is not proven:**
+the one test crashed in the ScreenCoder touch driver (oem126.inf), bug check `0x10D`. Until
+that driver is replaced, sleep crashes the system, and a normal shutdown or restart
+probably does too. See
+[sleep test](oem100-ram-dma-compatibility.md#sleep-support-and-first-sleep-test-2026-12-31).
+
+**Before that:** oem125.inf / 0.2026.1230.10, source `c151d4b`. It masks the board
 interrupts on shutdown and is built with stack checks (R14). Hardware batch 11/11,
 native suite 21 PASS, 0 FAIL, 1 SKIP, with the same results after a PC restart at 23:48.
 Endurance run on 2026-12-31: 113 of 116 cycles good, 16.9 million recorded requests, none
 failed. In the other three the live view paused beside a background download that used the
 processor.
 
-**Before that:** oem124.inf / 0.2026.1230.9, source `7e5271e`. It delivers a transfer
+**Earlier:** oem124.inf / 0.2026.1230.9, source `7e5271e`. It delivers a transfer
 that completes together with a board error, as the original does (R5), with the same
 results. oem123.inf / 0.2026.1230.8, source `b183332`. It masks the board
 interrupts on stop and binds registered transfers to their handle (R8, R10, R11), with

@@ -217,6 +217,31 @@ Generic DriverWorks strings for the following prefixes are present:
 
 A static string for the final S65 device/symbolic-link name has not yet been proven. DriverWorks may construct it dynamically. This must not be guessed when implementing the x64 replacement.
 
+## Sleep and resume
+
+Source: Ghidra exports of the 2008 driver on `analysis/re-closure-20261230`. No run of the
+original driver was observed.
+
+The power dispatcher `0x1B096` owns the power policy. For a system power IRP it requests
+the matching device power IRP and holds the system IRP until that one is done.
+
+| Step | Code | Effect |
+| --- | --- | --- |
+| Question about hibernation | `0x11B70` | Only for system state 5. Signals event 2 and waits up to 30 s for event 3 |
+| Before sleep | `0x138D4` | Saves the INTEN mask, ERRM = `0xFFFFFFFF`, INTEN = 0 |
+| After sleep | `0x138B2` | Signals event 1, then runs `0x1381E` |
+| Setup | `0x1381E` | Startup probe `0x12FDE`, acknowledge sources `0x1260E`, MTTCTL = 0, write the MAMDAT and MAMSEQ values again `0x11A30`, clear sources `0x126EE`, restore INTEN |
+| Command status | `0x174C8` | If HWInt bit `0x20` is set, clears it, latches it and signals the `0xCFDC2180` event |
+
+The events are those of `0x00223100`. XStream 8.5.1.1 creates them in
+`lecaladdinhwaccesspcisvr.dll` in the same order and names them `HibernateUp`,
+`HibernateDown` and `HibernateDownReady`.
+
+`0x1B096` calls `0x138B2` before it forwards the system IRP and before it requests D0. At
+that point the bus driver has not enabled the register windows of the card again. Whether
+these writes reached the board was not measured. The x64 driver uses the same sequence,
+but only after D0 is complete.
+
 ## x64 migration implications
 
 The original image itself cannot be loaded by an x64 Windows kernel because it is an i386 PE32 driver.

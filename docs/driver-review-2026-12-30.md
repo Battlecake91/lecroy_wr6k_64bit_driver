@@ -32,7 +32,7 @@ branch `feature/common-buffer-pool-20261230`.
 | R14 | Low | `LecS65AcqDrv.vcxproj:62` | `BufferSecurityCheck` is off, so the driver has no `/GS` stack protection. | Source | Fixed in `448903a` |
 | R15 | Low | `AGENTS.md:58` | It lists `SetOneRegister` as present. This branch has no `0x0022303C` case. | Source | Open. Owner file, not edited. |
 | R16 | Medium | `LecIoctlCfDc2110` in `Ioctl.c` | The response buffer has at least 8 bytes, but the register reads `0xA1` and `0xA2` write 12. A caller that asks for a shorter output causes a 4-byte pool overrun. | Reproduced with the extracted driver code on the host | Fixed in `2ae5773`: at least 12 bytes. |
-| R17 | Medium | `Device.c` `LecS65Power` | The driver does not handle sleep (S3). It requests no device power IRP, so Windows sends it none, and it keeps accepting requests after the board lost power. The original drives the device power state and initializes the board again on resume. | Source. Effect on the scope not tested. | Open. The scope offers S3, but no timer or power button starts it. Do not use sleep. |
+| R17 | Medium | `Device.c` `LecS65Power` | The driver does not handle sleep (S3). It requests no device power IRP, so Windows sends it none, and it keeps accepting requests after the board lost power. The original drives the device power state and initializes the board again on resume. | Source. | Implemented in `aacc607` and installed. Offline tests pass. **Not proven on hardware:** the one sleep test ended in a bug check of the touch driver before the sleep, see [sleep](oem100-ram-dma-compatibility.md#sleep-support-and-first-sleep-test-2026-12-31). Do not use sleep. |
 
 ## Other branches
 

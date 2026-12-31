@@ -1396,7 +1396,8 @@ its power-down branch was never reached. It now also handles the system state
 `PowerSystemShutdown`: it closes admission, drains the requests, masks the board and
 forwards the IRP. XStream leaves INTEN at `0x0E` when it exits.
 
-Sleep is unchanged and not handled (review finding R17).
+Sleep is unchanged and not handled in this version (review finding R17). For the next one
+see [sleep support](#sleep-support-and-first-sleep-test-2026-12-31).
 
 **Stack checks (R14).** `BufferSecurityCheck` is on. The entry point already initialized
 the cookie for wdmsec.lib.
@@ -1515,3 +1516,50 @@ Over the whole night all three cycles with a paused view overlap the background 
 and none of the other 113 failed. Two more cycles between the parts also passed. Programs
 that use one or more cores should not run during measurements on this scope. The original
 driver was not compared.
+
+## Sleep support and first sleep test (2026-12-31)
+
+**Change.** `aacc607` handles sleep (R17). The driver closes admission, drains the
+requests, masks the board and requests D3. After D0 it runs the startup probe, writes the
+state of the original's [resume sequence](original-driver-analysis.md#sleep-and-resume),
+opens admission and signals `HibernateUp`. The hibernation handshake is not implemented.
+
+Installed as oem127.inf / 0.2026.1231.1:
+
+    SYS 84A4C7D60B2FFAB82B61275A77C73AEF0F6EB1E4C6D904D12EAC2109DA9C65FF
+    INF 591ED60F7ABCF71035E7664851EB80812477E534288E16737FE5E2EFF28A33E5
+    CAT DC630E5B295D3B7149E846EED2151CBB6DFBBA2582F58B85B528EA9FD9347588
+
+Rollback: `pnputil /delete-driver oem127.inf /uninstall`. The device then uses
+0.2026.1230.10 (oem125.inf).
+
+| Check | Result |
+| --- | --- |
+| Offline tests, 15 scripts | PASS |
+| Hardware batch after the installation | 11/11 PASS |
+| Native XStream suite | 21 PASS, 0 FAIL, 1 SKIP |
+| Sleep with XStream open and live view running | **System crash before the sleep** |
+| Hardware batch after the crash and restart | 11/11 PASS |
+
+**Crash.** Bug check `0x10D` (WDF_VIOLATION), parameter 1 = `0xD`, at 10:40:45, in the
+moment the system was sent to sleep. The minidump names the device and its driver:
+
+- Parameter 2 is the device object of `\Driver\sctouch`, the ScreenCoder touch driver
+  (oem126.inf, branch `feature/screencoder-touch-20261231`).
+- Parameter 3 is a device power IRP for D3 to this device.
+- The stack is `PopIrpWorker`, `FxDevice::DispatchWithLock`,
+  `FxPkgFdo::DispatchDeviceSetPower`, `FxVerifierBugCheckWorker`.
+
+The touch driver declares itself the power policy owner. HIDCLASS already is the owner
+for its collections: `HidpPdoPower` requests the device power IRP itself. KMDF stops the
+system when an owner receives an IRP that it did not request.
+
+The acquisition driver is not on the crash stack. The dump does not show how far its own
+power-down had come, so the test says nothing about R17.
+
+`HidpPdoPower` requests D3 for every system state other than S0, so a normal shutdown or
+restart probably crashes in the same way. This was not tested: the system had not been
+shut down since the touch driver was installed.
+
+**Next.** Install a touch driver without power policy ownership, then repeat the sleep
+test. Both need the owner's approval.
