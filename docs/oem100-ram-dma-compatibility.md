@@ -1586,8 +1586,36 @@ So the board was probably not ready yet after the wake. How long it needs was no
 
 **Change.** `59d2532` repeats the D0 request every 250 ms, up to 40 times, while it holds the
 system power IRP. PCI.SYS keeps no state from a failed attempt that would refuse the next
-one (same static reading). Offline tests: 15 scripts PASS. Built as 0.2026.1231.2, **not
-installed**.
+one (same static reading). Offline tests: 15 scripts PASS.
+
+**Third test, 11:32 to 11:34.** 0.2026.1231.2 (oem129.inf, `59d2532`) was installed at 11:29:
+hardware batch 11/11. The system slept for about 70 s with XStream open and live view running,
+and woke by the timer. There was no bug check. The card still refused requests. UTC:
+
+    10:33:45.800 POWER: minor=0x02 type=1 state=1
+    10:33:45.890 POWER: device state D0 status=0xC000000E
+    10:33:46.150 POWER: minor=0x02 type=1 state=1
+    10:33:46.166 LEGACY_START: START readback=0x00000000 bit0=0
+    10:33:47.381 POWER: board set up again, status=0xC0000001
+    10:33:47.381 POWER: device state D0 status=0x00000000
+
+- The repeated D0 request worked: the second attempt succeeded, 350 ms after the first
+  request.
+- START bit 0 was clear right after it. The startup probe tries once, so the driver stayed
+  closed, as designed.
+- XStream stayed responsive without new data. It had changed the trigger mode to Single, as
+  in the second test.
+- A device restart 200 s later found START bit 0 set at once. The PCI configuration was the
+  same as before the sleep. Hardware batch 11/11, native suite 21 PASS, 0 FAIL, 1 SKIP.
+
+So the board most likely needs more time until START works. How long is still not measured.
+
+**Change.** `9e89027` repeats a silent START attempt every 250 ms, up to 40 times, before the
+startup probe, and traces each one. Offline tests: 15 scripts PASS, six deliberate faults
+caught. Built as 0.2026.1231.3, **not installed**.
+
+**Open.** Whether XStream continues by itself after a wake is unknown, because the card was
+never ready in time. The hibernation handshake of the original is not implemented.
 
 **Next.** Install it and repeat the sleep test. Both need the owner's approval. Until then a
 card that is lost after sleep comes back with a device restart or a system restart. Close

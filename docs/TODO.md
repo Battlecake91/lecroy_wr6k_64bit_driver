@@ -40,8 +40,8 @@ Evidence for all items: [RAM/DMA compatibility](oem100-ram-dma-compatibility.md)
   `448903a` and `c151d4b`. Sleep (R17) is implemented in `aacc607`,
   but the card does not come back after the wake.
 - [x] **Fix the power policy of the ScreenCoder touch driver.** Version 1.0.0.2 (`2cf63e7`).
-- [ ] **Install `59d2532` (repeated power-up) and repeat the sleep test,** this time with the
-  timed wake.
+- [ ] **Install `9e89027` (wait for START) and repeat the sleep test.** The repeated
+  power-up of `59d2532` works, but START bit 0 is still clear right after it.
 - [ ] **Merge the native XStream suite** (T2, T4). `test-xstream-native.vbs` detects
   failed and stale acquisitions. Then retire or port `test-xstream-e2e.ps1` and
   connect the new suite to `test-driver.ps1`.
