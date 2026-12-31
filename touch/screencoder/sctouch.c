@@ -491,8 +491,11 @@ static NTSTATUS EvtDeviceAdd(WDFDRIVER Driver, PWDFDEVICE_INIT DeviceInit)
 
     /* Filter: creates, reads and IOCTLs are passed to the HID class PDO unchanged. */
     WdfFdoInitSetFilter(DeviceInit);
-    /* The only function driver here, so it has to drive the device power state. */
-    WdfDeviceInitSetPowerPolicyOwnership(DeviceInit, TRUE);
+    /*
+     * HIDCLASS owns the power policy of its collections: it requests the device power IRP
+     * itself (HidpPdoPower). A second owner stops the system with bug check 0x10D at sleep.
+     */
+    WdfDeviceInitSetPowerPolicyOwnership(DeviceInit, FALSE);
     WDF_PNPPOWER_EVENT_CALLBACKS_INIT(&pnp);
     pnp.EvtDeviceSelfManagedIoInit = EvtIoInit;
     pnp.EvtDeviceSelfManagedIoSuspend = EvtIoSuspend;

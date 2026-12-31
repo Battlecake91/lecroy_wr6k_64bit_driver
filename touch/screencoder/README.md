@@ -56,5 +56,9 @@ Verified on 2026-12-31 on one WR6k (Windows 10 build 19045): installation, start
 devices, detection as an integrated touch screen, and the owner's confirmation that touch
 works.
 
+Version 1.0.0.1 crashed the system at the first sleep (bug check `0x10D`, parameter 1 =
+`0xD`, `\Driver\sctouch`). It declared itself the power policy owner, but HIDCLASS owns the
+power policy of its collections. Version 1.0.0.2 leaves it there. Do not use 1.0.0.1.
+
 Not verified: restart, sleep and resume, disable/enable, uninstall, Driver Verifier, and the
 accuracy after calibration.
