@@ -13,7 +13,7 @@ Evidence for all items: [RAM/DMA compatibility](oem100-ram-dma-compatibility.md)
 - [ ] **Qualify the pool package further.** Voltage against a
   second instrument (within 3 % of the calibration output), power-off start, Driver
   Verifier, MTT and the 2 GiB comparison. All 13 offline tests are in a CI workflow
-  (`31c4d59`), which has not run on GitHub yet. The endurance run of 2026-12-31 passed 113 of 116 cycles with 16.9
+  (`31c4d59`), which passed on GitHub for that commit (run 52935474964, 2026-12-31). The endurance run of 2026-12-31 passed 113 of 116 cycles with 16.9
   million recorded requests and none failed. In the other three the live view paused
   beside a background download that used the processor.
 - [x] **Roll-mode control commands.** CFDC2110 family 0 opcode `0x91` and family 1
