@@ -38,11 +38,9 @@ Evidence for all items: [RAM/DMA compatibility](oem100-ram-dma-compatibility.md)
   completion together with a board error (R5) in `7e5271e`,
   installation script, stack checks and the mask on shutdown (R13, R14) in `0ad3ffc`,
   `448903a` and `c151d4b`. sleep (R17) in `aacc607`, `59d2532`,
-  `9e89027` and `09af194`.
+  `9e89027`, `09af194` and `7f76b4d`.
 - [x] **Fix the power policy of the ScreenCoder touch driver.** Version 1.0.0.2 (`2cf63e7`).
-- [x] **Repeat the sleep test.** 0.2026.1231.4 (`09af194`) passed twice with XStream measuring.
-- [ ] **Install `7f76b4d` (0.2026.1231.5) and test sleep with and without XStream.** Without
-  XStream, 0.2026.1231.4 waits 30 s before it sleeps. Also check that the timer wakes on time.
+- [x] **Test sleep with and without XStream.** 0.2026.1231.5 (`7f76b4d`) passed both.
 - [ ] **Merge the native XStream suite** (T2, T4). `test-xstream-native.vbs` detects
   failed and stale acquisitions. Then retire or port `test-xstream-e2e.ps1` and
   connect the new suite to `test-driver.ps1`.

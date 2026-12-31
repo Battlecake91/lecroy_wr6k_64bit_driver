@@ -1676,8 +1676,9 @@ measured normally, native suite 21 PASS, 0 FAIL, 1 SKIP. But the way into sleep 
 
 The driver kept the events of the closed XStream until the device was stopped, so it asked a
 client that was gone and waited the full time. The wake by the timer came about 21 s after
-the set time. In the tests before it came on time. Whether the delayed sleep is the cause was
-not examined.
+the set time, 60 s after the board lost power. When it lost power, 39 s were left until the
+set time. In the other timed tests with a kernel log at least 60 s were left, and the wake
+was on time. So a minimum of 60 s is likely, but it was not examined.
 
 **Unplanned sleep, 14:11 to 14:56, XStream closed.** After a timer wake without user input
 Windows sleeps again after two minutes. The test program had released its lock too early. The
@@ -1687,7 +1688,28 @@ started and measured (5 of 5 looks with new data). The hardware batch was not re
 **Change.** `7f76b4d` releases the three events when the handle closes through which they
 were registered. This also ends a wait that is running. XStream registers them through one
 of its first handles, and those stay open until it ends. Offline tests: 15 scripts PASS, six
-deliberate faults caught. Built as 0.2026.1231.5, **not installed**.
+deliberate faults caught.
+
+Installed as oem132.inf / 0.2026.1231.5:
+
+    SYS B2F1EFBCDD7F75645C5313500423DDC4633539A338642CFF38AC31B8079E26E9
+    INF 4124A8C9BF3AEE59A2A27184709680C85EAF7AF2A291619BA1DBD81F8A67BF31
+    CAT 069BC9BA858BADCF57266A6ED86437C942D70140694C48A1A5354EE7D3798F6F
+
+Rollback: `pnputil /delete-driver oem132.inf /uninstall`. The device then uses
+0.2026.1231.4 (oem131.inf).
+
+**Tests with 0.2026.1231.5.** Both about 70 s of sleep, wake by the timer on time, no bug
+check. XStream was closed between the two tests, so the second one is the case that failed:
+
+| Check | 15:06, XStream measuring | 15:09, XStream closed before |
+| --- | --- | --- |
+| From the question about sleep to D3 | 16 ms | 13 ms, no pause request |
+| Card works again by itself | PASS, 3.7 s after the wake | PASS, 3.7 s after the wake |
+| XStream | no error message, Stopped, 6 of 6 after Auto | starts and measures normally |
+
+Hardware batch 11/11 after the installation and after the second sleep. Native suite after the
+second sleep: 21 PASS, 0 FAIL, 1 SKIP. The touch devices work.
 
 **Not tested.** Sleep during a self-calibration or a transfer of long records. Hibernation
 (S4), hybrid sleep and fast startup cannot occur on this instrument, because hibernation is
