@@ -1558,8 +1558,37 @@ The acquisition driver is not on the crash stack. The dump does not show how far
 power-down had come, so the test says nothing about R17.
 
 `HidpPdoPower` requests D3 for every system state other than S0, so a normal shutdown or
-restart probably crashes in the same way. This was not tested: the system had not been
-shut down since the touch driver was installed.
+restart with that version probably crashes in the same way. This was not tested.
 
-**Next.** Install a touch driver without power policy ownership, then repeat the sleep
-test. Both need the owner's approval.
+**Second test, 11:07 to 11:09.** Touch driver 1.0.0.2 (oem128.inf, `2cf63e7`) leaves the
+power policy to HIDCLASS. A normal restart with it was clean. The system then slept for
+29 s with XStream open and live view running. It was woken by hand before the timer, so the
+timed wake is not tested. There was no bug check, and the touch devices returned to D0.
+
+The acquisition card did not come back. Kernel log, UTC:
+
+    10:07:59.330 POWER: minor=0x02 type=1 state=4
+    10:07:59.330 IRQ masked: INTEN 0x0000000E -> 0
+    10:07:59.330 POWER: device state D3 status=0x00000000
+    10:08:26.830 POWER: minor=0x02 type=1 state=1
+    10:08:26.920 POWER: device state D0 status=0xC000000E
+
+- The way into sleep worked: requests drained, board masked, D3.
+- PCI.SYS failed the D0 request with STATUS_NO_SUCH_DEVICE. In its power-up timer callback
+  it reads the identity of the device once and returns this status if the read fails or the
+  identity differs (static reading of the 19045 binary).
+- The driver kept refusing requests, as designed. XStream stayed responsive, without new
+  data, and closed normally.
+- About 4.5 minutes later a device restart succeeded at once: D0, START bit 0 set. Hardware
+  batch 11/11, native suite 21 PASS, 0 FAIL, 1 SKIP, without a system restart.
+
+So the board was probably not ready yet after the wake. How long it needs was not measured.
+
+**Change.** `59d2532` repeats the D0 request every 250 ms, up to 40 times, while it holds the
+system power IRP. PCI.SYS keeps no state from a failed attempt that would refuse the next
+one (same static reading). Offline tests: 15 scripts PASS. Built as 0.2026.1231.2, **not
+installed**.
+
+**Next.** Install it and repeat the sleep test. Both need the owner's approval. Until then a
+card that is lost after sleep comes back with a device restart or a system restart. Close
+XStream first.

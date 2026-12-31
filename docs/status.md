@@ -117,10 +117,10 @@ pool. Hardware batch 11/11, sweep 24/24, native XStream suite 14 PASS, 0 FAIL,
 3 SKIP. Candidate 1 (oem115.inf) and oem100 remain in the Driver Store.
 
 **Installed now:** oem127.inf / 0.2026.1231.1, source `aacc607`. It adds sleep support
-(R17). Hardware batch 11/11, native suite 21 PASS, 0 FAIL, 1 SKIP. **Sleep is not proven:**
-the one test crashed in the ScreenCoder touch driver (oem126.inf), bug check `0x10D`. Until
-that driver is replaced, sleep crashes the system, and a normal shutdown or restart
-probably does too. See
+(R17). Hardware batch 11/11, native suite 21 PASS, 0 FAIL, 1 SKIP. **Do not use
+sleep yet:** the card does not come back after the wake until it is restarted. `59d2532`
+repeats the power-up request, but is not installed. The first sleep test crashed in the
+ScreenCoder touch driver 1.0.0.1, which 1.0.0.2 (oem128.inf) replaces. See
 [sleep test](oem100-ram-dma-compatibility.md#sleep-support-and-first-sleep-test-2026-12-31).
 
 **Before that:** oem125.inf / 0.2026.1230.10, source `c151d4b`. It masks the board
