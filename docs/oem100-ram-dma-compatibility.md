@@ -1522,7 +1522,7 @@ driver was not compared.
 **Change.** `aacc607` handles sleep (R17). The driver closes admission, drains the
 requests, masks the board and requests D3. After D0 it runs the startup probe, writes the
 state of the original's [resume sequence](original-driver-analysis.md#sleep-and-resume),
-opens admission and signals `HibernateUp`. The hibernation handshake is not implemented.
+opens admission and signals `HibernateUp`. The hibernation handshake followed in `09af194`.
 
 Installed as oem127.inf / 0.2026.1231.1:
 
@@ -1612,11 +1612,59 @@ So the board most likely needs more time until START works. How long is still no
 
 **Change.** `9e89027` repeats a silent START attempt every 250 ms, up to 40 times, before the
 startup probe, and traces each one. Offline tests: 15 scripts PASS, six deliberate faults
-caught. Built as 0.2026.1231.3, **not installed**.
+caught. Built as 0.2026.1231.3.
 
-**Open.** Whether XStream continues by itself after a wake is unknown, because the card was
-never ready in time. The hibernation handshake of the original is not implemented.
+**Fourth test, 11:57 to 11:59.** 0.2026.1231.3 (oem130.inf, `9e89027`): hardware batch 11/11.
+The system slept for about 70 s with XStream open and live view running, and woke by the
+timer. There was no bug check, and the card came back by itself:
 
-**Next.** Install it and repeat the sleep test. Both need the owner's approval. Until then a
-card that is lost after sleep comes back with a device restart or a system restart. Close
-XStream first.
+- The second D0 request succeeded. START bit 0 was set 3.1 s after the wake, at the eleventh
+  attempt, and the board was set up 3.8 s after the wake.
+- The PCI configuration was the same as before the sleep.
+- XStream did not go on. It showed "Unable to Arm the Board" and sent no more requests, also
+  after its messages were confirmed and the trigger mode was set to Auto. A restart of
+  XStream alone was enough.
+
+XStream measures until the power goes down, and its first request after the wake was refused.
+See [how XStream handles sleep](original-driver-analysis.md#sleep-and-resume).
+
+**Experiment without sleep.** The events of `0x00223100` were signalled by hand to a running
+XStream. After `HibernateDown` it answered with `HibernateDownReady` within 0.3 s and stopped
+all requests. After `HibernateUp` it set up the board, measured again by itself and showed no
+message. `HibernateUp` alone had no visible effect on a measuring XStream.
+
+**Change.** `09af194` uses these events for every sleep state. When the system asks about
+sleep, the driver signals `HibernateDown` and waits up to 30 s for `HibernateDownReady`.
+`HibernateUp` follows when requests are accepted again, when the wake fails, or when the
+system stays awake. Offline tests: 15 scripts PASS, six deliberate faults caught.
+
+Installed as oem131.inf / 0.2026.1231.4:
+
+    SYS 6D272C81080305777AF32972565287763E1DDF7DE1EBFCB5CF5ED9496F2A7822
+    INF 2EC02BF7834028F758549A7970D0DDFF9E0F141471C78982B0AAAA9DD033854B
+    CAT 16F31C63B635AAB995740D55C9738F0A4C509BA3D24EB6F69E62231214CC4C5B
+
+Rollback: `pnputil /delete-driver oem131.inf /uninstall`. The device then uses
+0.2026.1231.3 (oem130.inf).
+
+**Fifth and sixth test.** Both with XStream open and measuring, about 70 s of sleep, wake by
+the timer, no bug check and no card restart afterwards:
+
+| Check | Fifth, 12:20, 10 us/div | Sixth, 12:28, roll mode at 1 s/div |
+| --- | --- | --- |
+| XStream answers before the sleep | PASS | PASS |
+| Card works again by itself | PASS, 3.8 s after the wake | PASS, time not recorded |
+| XStream error message | none | none |
+| Trigger mode after the wake | Stopped | Stopped |
+| Live view after setting Auto | 8 of 8 | 5 of 5 in roll mode, then 5 of 5 at 10 us/div |
+| Hardware batch | 11/11 PASS | 11/11 PASS |
+| Native XStream suite | 21 PASS, 0 FAIL, 1 SKIP | 21 PASS, 0 FAIL, 1 SKIP |
+
+The kernel log of the sixth test ends before the wake, because the capture time was set too
+short. The card check 1 s after the return to the test program passed.
+
+**What the user sees.** XStream is in trigger mode Stopped after the wake and measures again
+after Auto is selected. XStream does this itself: its resume handler sets the trigger mode.
+
+**Not tested.** Hibernation (S4), hybrid sleep, sleep without XStream, long sleep, and sleep
+during a self-calibration or a transfer of long records.

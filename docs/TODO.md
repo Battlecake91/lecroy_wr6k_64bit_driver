@@ -37,11 +37,11 @@ Evidence for all items: [RAM/DMA compatibility](oem100-ram-dma-compatibility.md)
   interrupt mask on stop and transfer ownership (R8, R10, R11) in `b183332`,
   completion together with a board error (R5) in `7e5271e`,
   installation script, stack checks and the mask on shutdown (R13, R14) in `0ad3ffc`,
-  `448903a` and `c151d4b`. Sleep (R17) is implemented in `aacc607`,
-  but the card does not come back after the wake.
+  `448903a` and `c151d4b`. sleep (R17) in `aacc607`, `59d2532`,
+  `9e89027` and `09af194`.
 - [x] **Fix the power policy of the ScreenCoder touch driver.** Version 1.0.0.2 (`2cf63e7`).
-- [ ] **Install `9e89027` (wait for START) and repeat the sleep test.** The repeated
-  power-up of `59d2532` works, but START bit 0 is still clear right after it.
+- [x] **Repeat the sleep test.** 0.2026.1231.4 (`09af194`) passed twice with XStream measuring.
+- [ ] **Test hibernation (S4) and sleep without XStream.** Only S3 with XStream open is tested.
 - [ ] **Merge the native XStream suite** (T2, T4). `test-xstream-native.vbs` detects
   failed and stale acquisitions. Then retire or port `test-xstream-e2e.ps1` and
   connect the new suite to `test-driver.ps1`.

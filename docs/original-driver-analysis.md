@@ -240,7 +240,23 @@ The events are those of `0x00223100`. XStream 8.5.1.1 creates them in
 `0x1B096` calls `0x138B2` before it forwards the system IRP and before it requests D0. At
 that point the bus driver has not enabled the register windows of the card again. Whether
 these writes reached the board was not measured. The x64 driver uses the same sequence,
-but only after D0 is complete.
+but only after D0 is complete. On this board START bit 0 is set only 3.1 s after the wake
+(measured twice).
+
+How XStream 8.5.1.1 handles sleep (static reading, and tests on the oscilloscope):
+
+- Its window handler in `aladdinpersonasvr.dll` prepares for sleep only on
+  `PBT_APMQUERYSUSPEND`. Windows has not sent this message since Vista, so XStream measures
+  until the power goes down.
+- Its interrupt thread in `lecaladdinhwaccesspcisvr.dll` also waits for `HibernateDown` and
+  `HibernateUp`. After `HibernateDown` it stops all requests and signals
+  `HibernateDownReady`. After `HibernateUp` it sets up the board again.
+- On `PBT_APMRESUMEAUTOMATIC` or `PBT_APMRESUMECRITICAL` the window handler sets the trigger
+  mode to a stored value. After the tested sleeps the mode was Stopped. Where XStream stores
+  this value was not traced.
+
+The x64 driver therefore uses the two events before every sleep state, not only before
+hibernation as the original does.
 
 ## x64 migration implications
 

@@ -116,11 +116,11 @@ branch `feature/common-buffer-pool-20261230`. DMA uses a driver-owned 16 MiB
 pool. Hardware batch 11/11, sweep 24/24, native XStream suite 14 PASS, 0 FAIL,
 3 SKIP. Candidate 1 (oem115.inf) and oem100 remain in the Driver Store.
 
-**Installed now:** oem129.inf / 0.2026.1231.2, source `59d2532`. It adds sleep support
-(R17). Hardware batch 11/11, native suite 21 PASS, 0 FAIL, 1 SKIP. **Do not use
-sleep yet:** the card does not come back after the wake until it is restarted. The
-repeated power-up request works, but START needs more time. `9e89027` waits for it and is
-not installed. The first sleep test crashed in the
+**Installed now:** oem131.inf / 0.2026.1231.4, source `09af194`. It adds sleep support
+(R17). Hardware batch 11/11, native suite 21 PASS, 0 FAIL, 1 SKIP. **Sleep (S3) works** in
+two tests with XStream measuring: the card comes back by itself about 4 s after the wake
+and XStream shows no error. XStream is then in trigger mode Stopped and measures again after
+Auto is selected. Hibernation is not tested. The first sleep test crashed in the
 ScreenCoder touch driver 1.0.0.1, which 1.0.0.2 (oem128.inf) replaces. See
 [sleep test](oem100-ram-dma-compatibility.md#sleep-support-and-first-sleep-test-2026-12-31).
 
