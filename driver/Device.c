@@ -152,7 +152,6 @@ LecLegacyBuzzerPulse(
     WRITE_REGISTER_ULONG(buzzer, 0);
 }
 
-static
 NTSTATUS
 LecRunLegacyStartupProbe(
     _Inout_ PLECS65_DEVICE_EXTENSION DevExt
@@ -206,6 +205,12 @@ LecRunLegacyStartupProbe(
         "LEGACY_START: START readback=0x%08lX bit0=%lu\n",
         raw,
         bit0);
+
+    /* A board that does not answer reads as all ones, bit 0 included. */
+    if (raw == 0xFFFFFFFFUL) {
+        LecTrace("LEGACY_START: the board does not answer\n");
+        return STATUS_DEVICE_NOT_CONNECTED;
+    }
 
     if (bit0 == 0) {
         LecLegacyBuzzerPulse(DevExt, 1200);
@@ -611,7 +616,7 @@ LecS65Pnp(
         return status;
 
     case IRP_MN_STOP_DEVICE:
-        LecCloseIoAdmission(devExt);
+        LecCloseIoAdmission(devExt, FALSE);
         devExt->Started = FALSE;
         LecDisableInterfaces(devExt);
         LecDisconnectInterrupt(devExt);
@@ -628,7 +633,7 @@ LecS65Pnp(
 
     case IRP_MN_SURPRISE_REMOVAL:
         LecDmaRuntimeSurprise(devExt);
-        LecCloseIoAdmission(devExt);
+        LecCloseIoAdmission(devExt, FALSE);
         devExt->Started = FALSE;
         LecDisableInterfaces(devExt);
         LecDisconnectInterrupt(devExt);
@@ -645,7 +650,7 @@ LecS65Pnp(
 
     case IRP_MN_REMOVE_DEVICE:
         devExt->Removed = TRUE;
-        LecCloseIoAdmission(devExt);
+        LecCloseIoAdmission(devExt, FALSE);
         IoReleaseRemoveLockAndWait(&devExt->RemoveLock, Irp);
         devExt->Started = FALSE;
 
@@ -682,68 +687,13 @@ LecS65Pnp(
         }
 
         IoDetachDevice(devExt->LowerDeviceObject);
+        IoFreeWorkItem(devExt->PowerUpWorkItem);
         IoDeleteDevice(DeviceObject);
         return status;
 
     default:
         return LecForwardLockedIrp(devExt, Irp, FALSE);
     }
-}
-
-/*
- * The driver is no power policy owner and never requests a device power IRP.
- * Windows therefore announces a shutdown or restart only as a system state.
- * Sleep is not handled: the board would have to be initialized again.
- */
-static
-BOOLEAN
-LecIsPowerDown(
-    _In_ const IO_STACK_LOCATION* Stack
-    )
-{
-    if (Stack->MinorFunction != IRP_MN_SET_POWER) {
-        return FALSE;
-    }
-
-    if (Stack->Parameters.Power.Type == DevicePowerState) {
-        return Stack->Parameters.Power.State.DeviceState != PowerDeviceD0;
-    }
-
-    return Stack->Parameters.Power.State.SystemState == PowerSystemShutdown;
-}
-
-NTSTATUS
-LecS65Power(
-    _In_ PDEVICE_OBJECT DeviceObject,
-    _Inout_ PIRP Irp
-    )
-{
-    PLECS65_DEVICE_EXTENSION devExt =
-        (PLECS65_DEVICE_EXTENSION)DeviceObject->DeviceExtension;
-    PIO_STACK_LOCATION stack = IoGetCurrentIrpStackLocation(Irp);
-
-    NTSTATUS status = IoAcquireRemoveLock(&devExt->RemoveLock, Irp);
-    if (!NT_SUCCESS(status)) {
-        PoStartNextPowerIrp(Irp);
-        Irp->IoStatus.Status = status;
-        Irp->IoStatus.Information = 0;
-        IoCompleteRequest(Irp, IO_NO_INCREMENT);
-        return status;
-    }
-    LecTrace("POWER: minor=0x%02X type=%u state=%u\n",
-        stack->MinorFunction,
-        stack->Parameters.Power.Type,
-        stack->Parameters.Power.State.SystemState);
-
-    /* This scoped candidate does not qualify resume. Drain and mask the board
-     * before a power-down; only a subsequent START may reopen admission. */
-    if (LecIsPowerDown(stack)) {
-        LecCloseIoAdmission(devExt);
-        LecMaskHardwareInterrupts(devExt);
-        InterlockedExchange(&devExt->DmaHardwareUnavailable, 1);
-    }
-    PoStartNextPowerIrp(Irp);
-    return LecForwardLockedIrp(devExt, Irp, TRUE);
 }
 
 /* Forwarded requests retain their remove lock through lower completion. */

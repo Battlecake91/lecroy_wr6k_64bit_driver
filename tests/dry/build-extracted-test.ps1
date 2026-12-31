@@ -3,7 +3,8 @@
   Build and run a host test against functions extracted from a driver source.
 .DESCRIPTION
   The test includes the generated extracted.inc, so it runs the driver's own code
-  and not a copy. Function order must satisfy C declaration order.
+  and not a copy. Function order must satisfy C declaration order. A name can carry
+  its own source file, as in "Driver.c:LecEnterIoctl".
 #>
 [CmdletBinding()]
 param(
@@ -20,9 +21,10 @@ $outDir = Join-Path $PSScriptRoot "build\$Name"
 $exe = Join-Path $outDir "$Name.exe"
 New-Item -Path $outDir -ItemType Directory -Force | Out-Null
 
-$source = [IO.File]::ReadAllText((Join-Path $repo "driver\$SourceFile")).Replace("`r`n", "`n")
-$extracted = foreach ($function in $Functions) {
-    $match = [regex]::Matches($source, "(?ms)^(?:static\n)?[A-Z0-9_]+\n$function\(\n.*?^\}\n")
+$extracted = foreach ($entry in $Functions) {
+    $file, $function = if ($entry.Contains(":")) { $entry.Split(":") } else { $SourceFile, $entry }
+    $source = [IO.File]::ReadAllText((Join-Path $repo "driver\$file")).Replace("`r`n", "`n")
+    $match = [regex]::Matches($source, "(?ms)^(?:static\n)?[A-Z0-9_]+\n$function\([^;{]*\)\n\{\n.*?^\}\n")
     if ($match.Count -ne 1) { throw "Expected one definition of $function, found $($match.Count)." }
     $match[0].Value
 }

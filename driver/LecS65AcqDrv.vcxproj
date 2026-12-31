@@ -114,6 +114,7 @@
     <ClInclude Include="LecS65Drv.h" />
     <ClCompile Include="Driver.c" />
     <ClCompile Include="Device.c" />
+    <ClCompile Include="Power.c" />
     <ClCompile Include="Pci.c" />
     <ClCompile Include="Acquisition.c" />
     <ClCompile Include="DmaLayout.c" />

@@ -420,6 +420,12 @@ LecInterruptService(
         devExt->Bar[0] + LECS65_BAR0_INTST);
     status = READ_REGISTER_ULONG(intst);
 
+    /* All ones: the board does not answer. The line is shared, so the interrupt
+     * must stay free for the device that raised it. */
+    if (status == 0xFFFFFFFFUL) {
+        return FALSE;
+    }
+
     status &= devExt->InterruptEnableShadow;
     if (status == 0) {
         return FALSE;

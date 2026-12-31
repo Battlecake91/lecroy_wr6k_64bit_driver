@@ -28,6 +28,7 @@ typedef struct _LECS65_DEVICE_EXTENSION {
     BOOLEAN DmaUnknownActive;
     BOOLEAN DmaHardwareUnavailable;
     BOOLEAN LegacyTimerInitialized;
+    BOOLEAN IoAdmissionOpen;
     ULONG InterruptEnableShadow;
     USHORT LegacyCommandEnableMask;
     USHORT LegacyCommandPendingMask;
@@ -114,7 +115,7 @@ static void Reset(void)
     memset(&Dev, 0, sizeof(Dev)); memset(Bar0, 0, sizeof(Bar0)); memset(Bar1, 0, sizeof(Bar1));
     Dev.Bar[0] = Bar0; Dev.Bar[1] = Bar1;
     Dev.BarLength[0] = sizeof(Bar0); Dev.BarLength[1] = sizeof(Bar1);
-    Dev.Started = TRUE;
+    Dev.Started = TRUE; Dev.IoAdmissionOpen = TRUE;
     Reads = Writes = Unexpected = Overruns = MutexDepth = 0;
     LastReadOffset = LastWriteOffset = LastWriteValue = 0xFFFFFFFFUL;
 }
@@ -227,6 +228,13 @@ int main(int argc, char** argv)
     Reset(); Dev.Started = FALSE; request[0] = 0;
     Check(LecWriteRollDivider(&Dev, request, reply) == 8 && LecReadRollCounter(&Dev, request, reply) == 8 &&
           Writes == 0 && Reads == 0, "stopped device answers 8 without register access");
+
+    {
+        UCHAR out[18]; ULONG_PTR info;
+        Reset(); Dev.IoAdmissionOpen = FALSE;
+        Check(Send(Counter, 22, out, 18, &info) == STATUS_DEVICE_NOT_READY && info == 0 && Reads == 0 && Writes == 0 && Quiet(),
+              "a closing device starts no further record");
+    }
 
     TestShortOutput(0xA0, "0xA0 with a six-byte output does not overrun the response");
     TestShortOutput(0xA1, "0xA1 with a six-byte output does not overrun the response");

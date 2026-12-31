@@ -74,7 +74,7 @@ print("PASS: physical IRQ publication, no PFN fallback, synchronized GO and reti
 
 dev = current("driver/Device.c")
 assert dev.index("status = LecDmaRuntimeStart(devExt)") < dev.index("status = LecHandleStartDevice(", dev.index("LecS65Pnp("))
-assert dev.index("LecDmaRuntimeSurprise(devExt);") < dev.index("LecCloseIoAdmission(devExt);", dev.index("case IRP_MN_SURPRISE_REMOVAL:"))
+assert dev.index("LecDmaRuntimeSurprise(devExt);") < dev.index("LecCloseIoAdmission(devExt, FALSE);", dev.index("case IRP_MN_SURPRISE_REMOVAL:"))
 surprise = section(runtime, "\nLecDmaRuntimeSurprise(", "\n}\n")
 assert "g_DmaQuarantined, 1" in surprise and "DmaUnknownActive, 1" in surprise
 print("PASS: early ownership rejection and surprise quarantine")

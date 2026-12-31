@@ -162,9 +162,17 @@ LecS65AddDevice(
     devExt->Self = deviceObject;
     devExt->PhysicalDeviceObject = PhysicalDeviceObject;
 
+    devExt->PowerUpWorkItem = IoAllocateWorkItem(deviceObject);
+    if (devExt->PowerUpWorkItem == NULL) {
+        LecTrace("AddDevice: IoAllocateWorkItem failed\n");
+        IoDeleteDevice(deviceObject);
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+
     devExt->LowerDeviceObject = IoAttachDeviceToDeviceStack(deviceObject, PhysicalDeviceObject);
     if (devExt->LowerDeviceObject == NULL) {
         LecTrace("AddDevice: IoAttachDeviceToDeviceStack failed\n");
+        IoFreeWorkItem(devExt->PowerUpWorkItem);
         IoDeleteDevice(deviceObject);
         return STATUS_NO_SUCH_DEVICE;
     }
@@ -223,12 +231,16 @@ LecS65Unload(
 }
 
 /* Close admission before draining; the lifecycle mutex serializes STOP,
- * power-down and START. No wait is performed with an IOCTL rundown reference. */
+ * power-down, power-up and START. No wait is performed with an IOCTL rundown
+ * reference. Resume is TRUE for a power-down that a power-up may undo. */
 VOID
-LecCloseIoAdmission(PLECS65_DEVICE_EXTENSION DevExt)
+LecCloseIoAdmission(PLECS65_DEVICE_EXTENSION DevExt, BOOLEAN Resume)
 {
+    BOOLEAN wasOpen;
+
     KeWaitForSingleObject(&DevExt->IoLifecycleMutex, Executive, KernelMode, FALSE, NULL);
-    InterlockedExchange(&DevExt->IoAdmissionOpen, 0);
+    wasOpen = InterlockedExchange(&DevExt->IoAdmissionOpen, 0) != 0;
+    DevExt->ResumePending = Resume && (wasOpen || DevExt->ResumePending);
     /* A client-chosen legacy wait must not hold up STOP, REMOVE or power-down. */
     KeSetEvent(&DevExt->IoClosingEvent, IO_NO_INCREMENT, FALSE);
     if (!DevExt->IoRundownClosed) {
@@ -253,23 +265,30 @@ LecOpenIoAdmission(PLECS65_DEVICE_EXTENSION DevExt)
     KeReleaseMutex(&DevExt->IoLifecycleMutex, FALSE);
 }
 
+/* A program can be suspended at any time, for example before sleep. The critical
+ * region delays that until the request is done. A thread suspended in the middle
+ * would keep the rundown reference, and a power-down or STOP would hang. */
 BOOLEAN
 LecEnterIoctl(PLECS65_DEVICE_EXTENSION DevExt)
 {
-    if (!DevExt->IoAdmissionOpen || DevExt->DmaUnknownActive ||
-        !ExAcquireRundownProtection(&DevExt->IoRundown)) return FALSE;
-    if (!DevExt->IoAdmissionOpen || DevExt->DmaUnknownActive ||
-        DevExt->DmaHardwareUnavailable) {
+    KeEnterCriticalRegion();
+    if (DevExt->IoAdmissionOpen && !DevExt->DmaUnknownActive &&
+        ExAcquireRundownProtection(&DevExt->IoRundown)) {
+        if (DevExt->IoAdmissionOpen && !DevExt->DmaUnknownActive &&
+            !DevExt->DmaHardwareUnavailable) {
+            return TRUE;
+        }
         ExReleaseRundownProtection(&DevExt->IoRundown);
-        return FALSE;
     }
-    return TRUE;
+    KeLeaveCriticalRegion();
+    return FALSE;
 }
 
 VOID
 LecLeaveIoctl(PLECS65_DEVICE_EXTENSION DevExt)
 {
     ExReleaseRundownProtection(&DevExt->IoRundown);
+    KeLeaveCriticalRegion();
 }
 
 NTSTATUS

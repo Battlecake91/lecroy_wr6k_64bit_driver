@@ -1,10 +1,12 @@
 <#
 .SYNOPSIS
-  Build and run the hardware-independent test of the power handler.
+  Build and run the hardware-independent test of sleep, resume and shutdown.
 #>
 [CmdletBinding()]
 param()
 
 $ErrorActionPreference = "Stop"
-& (Join-Path $PSScriptRoot "build-extracted-test.ps1") -Name "test-power" -SourceFile "Device.c" -Functions @(
-    "LecIsPowerDown", "LecS65Power")
+& (Join-Path $PSScriptRoot "build-extracted-test.ps1") -Name "test-power" -SourceFile "Power.c" -Functions @(
+    "Driver.c:LecCloseIoAdmission", "Driver.c:LecOpenIoAdmission", "Driver.c:LecEnterIoctl", "Driver.c:LecLeaveIoctl",
+    "LecPowerDown", "LecPowerUp", "LecPowerUpWorker", "LecDevicePoweredUp", "LecDevicePowerDone",
+    "LecRequestDevicePower", "LecSystemWorking", "LecForwardPowerUp", "LecSetPower", "LecS65Power")

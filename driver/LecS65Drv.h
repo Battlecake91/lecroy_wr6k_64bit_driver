@@ -52,7 +52,8 @@ struct _LECS65_DMA_RUNTIME;
 #define LECS65_BAR1_JTAG_NUM   0x020
 #define LECS65_BAR1_JTAG_DATA  0x024
 #define LECS65_BAR1_JTAG_IN    0x028
-#define LECS65_TRANSFER_TIMEOUT_POLLS 5000
+#define LECS65_TRANSFER_TIMEOUT_POLLS 5000UL
+#define LECS65_TRANSFER_CLOSING_POLLS 64UL
 
 /* Recovered legacy IOCTLs used by the first bring-up build. */
 #define LECS65_IOCTL_CFDC2110          ((ULONG)0xCFDC2110)
@@ -264,6 +265,13 @@ typedef struct _LECS65_DEVICE_EXTENSION {
     BOOLEAN IoRundownClosed;
     KEVENT IoClosingEvent; /* set while admission is closed; ends legacy waits */
 
+    /* See Power.c. ResumePending is written under IoLifecycleMutex. */
+    BOOLEAN ResumePending; /* a power-down closed a working device */
+    ULONG ResumeInterruptMask;
+    PIRP SystemPowerIrp;
+    PIRP PowerUpIrp;
+    PIO_WORKITEM PowerUpWorkItem;
+
     PKINTERRUPT InterruptObject;
     ULONG InterruptVector;
     KIRQL InterruptIrql;
@@ -349,6 +357,11 @@ NTSTATUS LecHandleStartDevice(
     _In_ PCM_RESOURCE_LIST TranslatedResources
     );
 
+NTSTATUS LecRunLegacyStartupProbe(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
+/* After the startup probe, to bring the board back after a loss of power. */
+NTSTATUS LecRestoreHardwareState(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
+VOID LecSignalLegacyResume(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
+
 VOID LecDisableInterfaces(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
 VOID LecReleaseLegacyEvents(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
 
@@ -413,5 +426,5 @@ NTSTATUS LecDmaFinishTransfer(PLECS65_DEVICE_EXTENSION DevExt,
 NTSTATUS LecForwardLockedIrp(PLECS65_DEVICE_EXTENSION DevExt, PIRP Irp, BOOLEAN IsPowerIrp);
 BOOLEAN LecEnterIoctl(PLECS65_DEVICE_EXTENSION DevExt);
 VOID LecLeaveIoctl(PLECS65_DEVICE_EXTENSION DevExt);
-VOID LecCloseIoAdmission(PLECS65_DEVICE_EXTENSION DevExt);
+VOID LecCloseIoAdmission(PLECS65_DEVICE_EXTENSION DevExt, BOOLEAN Resume);
 VOID LecOpenIoAdmission(PLECS65_DEVICE_EXTENSION DevExt);

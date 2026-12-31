@@ -124,7 +124,7 @@ int main(void)
     Reset(1);
     Check(Interrupt(2, 0x0400) && Transfer.CompletionEvent == 0 && ErrorEvent == 1 && !Delivered(), "an error without completion still ends in quarantine");
     Reset(1); Gone = 1;
-    Check(Interrupt(0, 0) && Transfer.CompletionEvent == 0 && LecDmaCompletionReadPhase(&Dev.DmaCompletion) == LecDmaCompletionUnknownActive && !Delivered(), "a board that reads as all ones is no completion");
+    Check(!Interrupt(0, 0) && Log[0] == 0 && Transfer.CompletionEvent == 0 && ErrorEvent == 0 && Dev.LegacyErrorStatusLatch == 0 && !Delivered(), "a board that reads as all ones is no completion and leaves the shared line alone");
     Reset(0);
     Check(Interrupt(3, 0x0400) && Transfer.CompletionEvent == 0 && LecDmaCompletionReadPhase(&Dev.DmaCompletion) == LecDmaCompletionUnknownActive, "a completion before GO is still refused");
     Reset(1); Interrupt(3, 0x0400);

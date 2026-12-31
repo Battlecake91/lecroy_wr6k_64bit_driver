@@ -1,6 +1,7 @@
 /*
- * Host test for the power handler. It runs the real functions, extracted from
- * driver/Device.c, and checks the order of the shutdown steps.
+ * Host test for sleep, resume and shutdown. It runs the real functions, extracted
+ * from driver/Power.c and driver/Driver.c. The host plays the power manager, the
+ * bus driver and the work queue, either at once or step by step.
  */
 #define _CRT_SECURE_NO_WARNINGS
 #define WIN32_NO_STATUS
@@ -16,65 +17,257 @@ typedef LONG NTSTATUS;
 #define IRP_MN_SET_POWER 2
 #define IRP_MN_QUERY_POWER 3
 #define IO_NO_INCREMENT 0
+#define STATUS_CONTINUE_COMPLETION STATUS_SUCCESS
+#define DelayedWorkQueue 1
 typedef enum { SystemPowerState = 0, DevicePowerState } POWER_STATE_TYPE;
 typedef union { SYSTEM_POWER_STATE SystemState; DEVICE_POWER_STATE DeviceState; } POWER_STATE;
+typedef struct { NTSTATUS Status; ULONG_PTR Information; } IO_STATUS_BLOCK, *PIO_STATUS_BLOCK;
 typedef struct { UCHAR MinorFunction; struct { struct { POWER_STATE_TYPE Type; POWER_STATE State; } Power; } Parameters; } IO_STACK_LOCATION, *PIO_STACK_LOCATION;
-typedef struct { struct { NTSTATUS Status; ULONG_PTR Information; } IoStatus; IO_STACK_LOCATION Stack; } IRP, *PIRP;
-typedef struct { int RemoveLock; volatile LONG DmaHardwareUnavailable; } LECS65_DEVICE_EXTENSION, *PLECS65_DEVICE_EXTENSION;
 typedef struct { void* DeviceExtension; } DEVICE_OBJECT, *PDEVICE_OBJECT;
+struct _IRP;
+typedef NTSTATUS (*PIO_COMPLETION_ROUTINE)(PDEVICE_OBJECT, struct _IRP*, PVOID);
+typedef VOID (*PIO_WORKITEM_ROUTINE)(PDEVICE_OBJECT, PVOID);
+typedef VOID (*PREQUEST_POWER_COMPLETE)(PDEVICE_OBJECT, UCHAR, POWER_STATE, PVOID, PIO_STATUS_BLOCK);
+typedef struct _IRP {
+    IO_STATUS_BLOCK IoStatus; IO_STACK_LOCATION Stack;
+    PIO_COMPLETION_ROUTINE Routine; PVOID RoutineContext;
+    PREQUEST_POWER_COMPLETE Done; PVOID DoneContext;
+    int Pending, Completed, Locked, Copied;
+} IRP, *PIRP;
+typedef struct {
+    int RemoveLock, IoLifecycleMutex, IoRundown, IoClosingEvent;
+    BOOLEAN Started, IoRundownClosed, ResumePending;
+    volatile LONG DmaHardwareUnavailable, DmaUnknownActive, IoAdmissionOpen;
+    ULONG InterruptEnableShadow, ResumeInterruptMask;
+    PIRP SystemPowerIrp, PowerUpIrp;
+    PVOID PowerUpWorkItem; PDEVICE_OBJECT Self, PhysicalDeviceObject, LowerDeviceObject;
+} LECS65_DEVICE_EXTENSION, *PLECS65_DEVICE_EXTENSION;
 
 static LECS65_DEVICE_EXTENSION Ext;
 static DEVICE_OBJECT Device = { &Ext };
-static NTSTATUS LockResult;
-static char Log[128];
-static int Checks, Failures;
-static void Note(const char* text) { strcat(Log, text); strcat(Log, " "); }
+static NTSTATUS LockResult, BusStatus, RequestStatus, ProbeStatus;
+static char Log[512];
+static int Checks, Failures, Errors, Stepwise, Mutex, Region, Powered, Beeps, Closed, Announced;
+static DEVICE_OBJECT Physical = { NULL }, Lower = { NULL };
+static IRP DeviceIrps[8]; static int DeviceIrpCount;
+static PIRP BusQueue, RequestQueue; static PIO_WORKITEM_ROUTINE WorkQueue;
 
-static void LecCloseIoAdmission(PLECS65_DEVICE_EXTENSION d) { (void)d; Note("close"); }
-static void LecMaskHardwareInterrupts(PLECS65_DEVICE_EXTENSION d) { Note(d->DmaHardwareUnavailable ? "skip" : "mask"); }
-static NTSTATUS LecForwardLockedIrp(PLECS65_DEVICE_EXTENSION d, PIRP i, BOOLEAN power) { (void)d; (void)i; Note(power ? "forward" : "WRONG"); return STATUS_SUCCESS; }
+static void Note(const char* text) { strcat(Log, text); strcat(Log, " "); }
+static void Wrong(const char* text) { Errors++; printf("      WRONG: %s\n", text); }
+NTSTATUS LecS65Power(PDEVICE_OBJECT DeviceObject, PIRP Irp);
+
+/* The IRP reached the top of the stack. */
+static void Complete(PIRP irp)
+{
+    if (irp->Completed++) Wrong("IRP completed twice");
+    if (irp->Locked) Wrong("IRP completed with its remove lock held");
+    if (irp->Done != NULL) irp->Done(&Device, irp->Stack.MinorFunction, irp->Stack.Parameters.Power.State, irp->DoneContext, &irp->IoStatus);
+}
+static void BusComplete(PIRP irp)
+{
+    NTSTATUS status = STATUS_CONTINUE_COMPLETION;
+    irp->IoStatus.Status = irp->Stack.Parameters.Power.Type == DevicePowerState ? BusStatus : STATUS_SUCCESS;
+    if (irp->Stack.MinorFunction == IRP_MN_SET_POWER && irp->Stack.Parameters.Power.Type == DevicePowerState && NT_SUCCESS(BusStatus))
+        Powered = irp->Stack.Parameters.Power.State.DeviceState == PowerDeviceD0;
+    if (irp->Routine != NULL) status = irp->Routine(&Device, irp, irp->RoutineContext);
+    else irp->Locked--;
+    if (status != STATUS_MORE_PROCESSING_REQUIRED) Complete(irp);
+}
+static void Bus(PIRP irp)
+{
+    char text[16];
+    sprintf(text, "%s%d", irp->Stack.Parameters.Power.Type == DevicePowerState ? "busD" : "busS", (int)irp->Stack.Parameters.Power.State.SystemState - 1);
+    Note(text);
+    if (Stepwise) { if (BusQueue) Wrong("two IRPs at the bus"); BusQueue = irp; } else BusComplete(irp);
+}
+static NTSTATUS PoCallDriver(PDEVICE_OBJECT lower, PIRP irp) { if (lower != &Lower || !irp->Copied) Wrong("forwarded without target or parameters"); Bus(irp); return STATUS_PENDING; }
+static NTSTATUS LecForwardLockedIrp(PLECS65_DEVICE_EXTENSION d, PIRP irp, BOOLEAN power)
+{
+    (void)d; if (!power) Wrong("forwarded as a normal request");
+    irp->Routine = NULL; Bus(irp); return STATUS_SUCCESS;
+}
+static NTSTATUS PoRequestPowerIrp(PDEVICE_OBJECT target, UCHAR minor, POWER_STATE state, PREQUEST_POWER_COMPLETE done, PVOID context, PIRP* irpOut)
+{
+    PIRP irp;
+    (void)irpOut; if (target != &Physical) Wrong("device power requested from the wrong device");
+    if (!NT_SUCCESS(RequestStatus)) return RequestStatus;
+    irp = &DeviceIrps[DeviceIrpCount++ % 8]; memset(irp, 0, sizeof(*irp));
+    irp->Stack.MinorFunction = minor; irp->Stack.Parameters.Power.Type = DevicePowerState; irp->Stack.Parameters.Power.State = state;
+    irp->Done = done; irp->DoneContext = context;
+    if (Stepwise) RequestQueue = irp; else (void)LecS65Power(&Device, irp);
+    return STATUS_PENDING;
+}
+static void IoQueueWorkItem(PVOID item, PIO_WORKITEM_ROUTINE routine, int queue, PVOID context)
+{
+    (void)queue; if (item == NULL || context != NULL) Wrong("work item");
+    if (Stepwise) WorkQueue = routine; else routine(&Device, context);
+}
+/* One waiting step of the bus, the power manager or the work queue. */
+static int Step(void)
+{
+    if (BusQueue) { PIRP irp = BusQueue; BusQueue = NULL; BusComplete(irp); return 1; }
+    if (RequestQueue) { PIRP irp = RequestQueue; RequestQueue = NULL; (void)LecS65Power(&Device, irp); return 1; }
+    if (WorkQueue) { PIO_WORKITEM_ROUTINE routine = WorkQueue; WorkQueue = NULL; routine(&Device, NULL); return 1; }
+    return 0;
+}
+
+static void LecMaskHardwareInterrupts(PLECS65_DEVICE_EXTENSION d)
+{
+    if (!Powered) Wrong("masked without power");
+    if (d->IoAdmissionOpen || d->IoRundown) Wrong("masked before the requests were done");
+    d->InterruptEnableShadow = 0; Note("mask");
+}
+static NTSTATUS LecRunLegacyStartupProbe(PLECS65_DEVICE_EXTENSION d)
+{
+    if (!Powered || !Mutex || !d->DmaHardwareUnavailable) Wrong("probe conditions");
+    Beeps++; Note("probe"); return ProbeStatus;
+}
+static NTSTATUS LecRestoreHardwareState(PLECS65_DEVICE_EXTENSION d)
+{
+    if (!Powered || !Mutex) Wrong("restore conditions");
+    d->DmaHardwareUnavailable = 0; d->InterruptEnableShadow = d->ResumeInterruptMask;
+    Note("restore"); return STATUS_SUCCESS;
+}
+static void LecSignalLegacyResume(PLECS65_DEVICE_EXTENSION d) { if (!d->IoAdmissionOpen) Wrong("client told before the device is open"); Note("signal"); }
+
 #define IoGetCurrentIrpStackLocation(i) (&(i)->Stack)
-#define IoAcquireRemoveLock(l, i) (LockResult)
-#define PoStartNextPowerIrp(i) Note("next")
-#define IoCompleteRequest(i, b) Note("complete")
+#define IoAcquireRemoveLock(l, i) ((i)->Locked += NT_SUCCESS(LockResult), LockResult)
+#define IoReleaseRemoveLock(l, i) ((i)->Locked--)
+#define IoMarkIrpPending(i) ((i)->Pending = 1)
+#define IoCopyCurrentIrpStackLocationToNext(i) ((i)->Copied = 1)
+#define IoSetCompletionRoutine(i, r, c, a, b, e) ((a) && (b) && (e) ? (void)0 : Wrong("not called on every result"), (i)->Routine = (r), (i)->RoutineContext = (c))
+#define IoCompleteRequest(i, b) Complete(i)
+#define PoStartNextPowerIrp(i) ((void)0)
+#define PoSetPowerState(d, t, s) (Announced = (int)(s).DeviceState - 1, (s))
+#define KeFlushQueuedDpcs() Note("flush")
+#define KeWaitForSingleObject(o, a, b, c, d) (Mutex++)
+#define KeReleaseMutex(o, w) (Mutex--)
+#define KeSetEvent(o, a, b) (*(o) = 1)
+#define KeClearEvent(o) (*(o) = 0)
+#define KeEnterCriticalRegion() (Region++)
+#define KeLeaveCriticalRegion() (Region--)
+#define ExAcquireRundownProtection(r) (Closed ? FALSE : ((*(r))++, TRUE))
+#define ExReleaseRundownProtection(r) ((*(r))--)
+#define ExReInitializeRundownProtection(r) (Closed = 0, *(r) = 0)
+#define ExWaitForRundownProtectionRelease(r) do { if (*(r) || !Ext.IoClosingEvent) Wrong("power-down would hang"); Closed = 1; } while (0)
 #define LecTrace(...) ((void)0)
+#pragma warning(disable: 4100 4152)
 #include "extracted.inc"
 
 static void Check(int ok, const char* name)
 {
+    if (Errors) ok = 0;
     Checks++; if (!ok) Failures++;
     printf("%s: %s\n", ok ? "PASS" : "FAIL", name);
     if (!ok) printf("      log: %s\n", Log);
+    Errors = 0;
 }
+static void Reset(void)
+{
+    memset(&Ext, 0, sizeof(Ext));
+    Ext.Self = &Device; Ext.PhysicalDeviceObject = &Physical; Ext.LowerDeviceObject = &Lower; Ext.PowerUpWorkItem = &Ext;
+    Ext.Started = TRUE; Ext.IoAdmissionOpen = 1; Ext.InterruptEnableShadow = 0x0E;
+    LockResult = BusStatus = RequestStatus = ProbeStatus = STATUS_SUCCESS; Powered = 1;
+    BusQueue = RequestQueue = NULL; WorkQueue = NULL; Stepwise = 0; Mutex = Region = Closed = Announced = 0;
+}
+static IRP Request;
+static NTSTATUS Send(UCHAR minor, POWER_STATE_TYPE type, int state)
+{
+    memset(&Request, 0, sizeof(Request)); Log[0] = 0;
+    Request.Stack.MinorFunction = minor; Request.Stack.Parameters.Power.Type = type; Request.Stack.Parameters.Power.State.SystemState = (SYSTEM_POWER_STATE)state;
+    return LecS65Power(&Device, &Request);
+}
+/* Sent, completed exactly once, nothing held, and exactly these steps. */
 static int Power(UCHAR minor, POWER_STATE_TYPE type, int state, const char* expected)
 {
-    IRP irp; NTSTATUS status;
-    memset(&irp, 0, sizeof(irp)); Log[0] = 0;
-    irp.Stack.MinorFunction = minor; irp.Stack.Parameters.Power.Type = type; irp.Stack.Parameters.Power.State.SystemState = (SYSTEM_POWER_STATE)state;
-    status = LecS65Power(&Device, &irp);
-    return status == LockResult && strcmp(Log, expected) == 0;
+    NTSTATUS status = Send(minor, type, state);
+    while (Step()) { }
+    return Request.Completed == 1 && Request.Locked == 0 && Mutex == 0 && Region == 0 && Ext.SystemPowerIrp == NULL &&
+        (status == STATUS_PENDING) == (Request.Pending != 0) && strcmp(Log, expected) == 0;
 }
+static int System(int state, const char* expected) { return Power(IRP_MN_SET_POWER, SystemPowerState, state, expected); }
+static int Admitted(void) { int ok = LecEnterIoctl(&Ext); if (Region != ok) Wrong("critical region"); if (ok) LecLeaveIoctl(&Ext); if (Region) Wrong("critical region left open"); return ok; }
+
+#define SLEEP(n) "mask flush busD3 busS" n " "
+#define WAKE "busS0 busD0 probe restore signal "
 
 int main(void)
 {
-    static const char down[] = "close mask next forward ", pass[] = "next forward ";
-    int state;
+    int state, steps;
 
-    Check(Power(IRP_MN_SET_POWER, SystemPowerState, PowerSystemShutdown, down) && Ext.DmaHardwareUnavailable, "shutdown drains, masks the board and forwards");
-    Check(Power(IRP_MN_SET_POWER, SystemPowerState, PowerSystemShutdown, "close skip next forward "), "a second announcement does not touch the board");
-    for (state = PowerDeviceD1; state <= PowerDeviceD3; state++) {
-        Ext.DmaHardwareUnavailable = 0;
-        Check(Power(IRP_MN_SET_POWER, DevicePowerState, state, down) && Ext.DmaHardwareUnavailable, "device power-down does the same");
+    for (Stepwise = 0; Stepwise < 2; Stepwise++) {
+        int stepwise = Stepwise;
+        Reset(); Stepwise = stepwise;
+        Check(Admitted(), "requests run before sleep");
+        for (state = PowerSystemSleeping1; state <= PowerSystemHibernate; state++) {
+            char expected[64]; sprintf(expected, SLEEP("%d"), state - 1);
+            Check(System(state, expected) && !Powered && Announced == 3 && Ext.IoClosingEvent && Ext.InterruptEnableShadow == 0, "sleep drains and masks the board, then D3, then the system state");
+            Check(!Admitted(), "requests are refused during sleep");
+            Check(System(PowerSystemWorking, WAKE) && Powered && Announced == 0 && !Ext.IoClosingEvent && Ext.InterruptEnableShadow == 0x0E, "wake sets up the board and restores the interrupt mask");
+            Check(Admitted() && !Ext.ResumePending && !Ext.DmaHardwareUnavailable, "requests run again");
+        }
     }
-    Ext.DmaHardwareUnavailable = 0;
-    Check(Power(IRP_MN_SET_POWER, DevicePowerState, PowerDeviceD0, pass) && !Ext.DmaHardwareUnavailable, "device power-up is only forwarded");
-    Check(Power(IRP_MN_SET_POWER, SystemPowerState, PowerSystemWorking, pass) && !Ext.DmaHardwareUnavailable, "return to work is only forwarded");
-    for (state = PowerSystemSleeping1; state <= PowerSystemHibernate; state++)
-        Check(Power(IRP_MN_SET_POWER, SystemPowerState, state, pass) && !Ext.DmaHardwareUnavailable, "sleep keeps its behaviour");
-    Check(Power(IRP_MN_QUERY_POWER, SystemPowerState, PowerSystemShutdown, pass) && !Ext.DmaHardwareUnavailable, "a question about shutdown changes nothing");
-    Check(Power(IRP_MN_WAIT_WAKE, SystemPowerState, PowerSystemShutdown, pass) && !Ext.DmaHardwareUnavailable, "wake requests change nothing");
+
+    Reset(); Stepwise = 1;
+    (void)Send(IRP_MN_SET_POWER, SystemPowerState, PowerSystemSleeping3);
+    Check(strcmp(Log, "") == 0 && !Request.Completed, "the system request waits for the device request");
+    while (Step()) { }
+    (void)Send(IRP_MN_SET_POWER, SystemPowerState, PowerSystemWorking);
+    for (steps = 0; !WorkQueue && steps < 9; steps++) (void)Step();
+    Check(WorkQueue != NULL && !Request.Completed && !Admitted(), "the system request is held until the board is ready");
+    while (Step()) { }
+    Check(Request.Completed == 1 && Admitted(), "and ends afterwards");
+
+    Reset();
+    Check(LecEnterIoctl(&Ext) && Region == 1, "a request runs in a critical region");
+    LecLeaveIoctl(&Ext);
+    Check(Region == 0, "which ends with the request");
+
+    Reset(); ProbeStatus = STATUS_UNSUCCESSFUL;
+    Check(System(PowerSystemSleeping3, SLEEP("3")) && System(PowerSystemWorking, "busS0 busD0 probe ") && !Admitted(), "a board that does not answer stays closed");
+    ProbeStatus = STATUS_SUCCESS;
+    Check(System(PowerSystemSleeping3, "flush busD3 busS3 ") && System(PowerSystemWorking, WAKE) && Admitted() && Ext.InterruptEnableShadow == 0x0E, "the next sleep tries again with the first mask");
+
+    Reset(); BusStatus = STATUS_SUCCESS;
+    (void)System(PowerSystemSleeping3, SLEEP("3")); BusStatus = STATUS_UNSUCCESSFUL; Beeps = 0;
+    Check(System(PowerSystemWorking, "busS0 busD0 ") && !Beeps && !Admitted(), "a failed power-up does not touch the board");
+
+    Reset(); (void)System(PowerSystemSleeping3, SLEEP("3")); LecCloseIoAdmission(&Ext, FALSE);
+    Check(System(PowerSystemWorking, "busS0 ") && !Admitted(), "after STOP a wake does not touch the board");
+    Reset(); (void)System(PowerSystemSleeping3, SLEEP("3")); Stepwise = 1;
+    (void)Send(IRP_MN_SET_POWER, SystemPowerState, PowerSystemWorking);
+    while (!WorkQueue) (void)Step();
+    LecCloseIoAdmission(&Ext, FALSE); while (Step()) { }
+    Check(Request.Completed == 1 && strcmp(Log, "busS0 busD0 ") == 0 && !Admitted(), "nor if STOP comes just before the set-up");
+
+    Reset(); Ext.DmaUnknownActive = 1;
+    Check(System(PowerSystemSleeping3, SLEEP("3")) && System(PowerSystemWorking, "busS0 busD0 ") && !Admitted(), "a quarantine survives sleep");
+
+    Reset(); RequestStatus = STATUS_INSUFFICIENT_RESOURCES;
+    Check(System(PowerSystemSleeping3, "mask flush busS3 ") && !Admitted(), "without memory the board is still masked before sleep");
+    Check(System(PowerSystemWorking, "busS0 ") && !Admitted(), "and the wake ends without the board");
+
+    Reset(); Ext.Started = FALSE; Ext.IoAdmissionOpen = 0;
+    Check(System(PowerSystemSleeping3, "busS3 ") && System(PowerSystemWorking, "busS0 "), "a device that never started is left alone");
+
+    Reset();
+    Check(System(PowerSystemWorking, "busS0 ") && Admitted(), "return to work without sleep is only forwarded");
+    Check(Power(IRP_MN_SET_POWER, DevicePowerState, PowerDeviceD0, "busD0 ") && Admitted(), "so is a device power-up without power-down");
+    for (state = PowerDeviceD1; state <= PowerDeviceD3; state++) {
+        char expected[64]; Reset(); sprintf(expected, "mask flush busD%d ", state - 1);
+        Check(Power(IRP_MN_SET_POWER, DevicePowerState, state, expected) && !Admitted() &&
+            Power(IRP_MN_SET_POWER, DevicePowerState, PowerDeviceD0, "busD0 probe restore signal ") && Admitted(), "a device power change alone does the same");
+    }
+
+    Reset();
+    Check(System(PowerSystemShutdown, "mask flush busS5 ") && !Admitted() && !Ext.ResumePending, "shutdown drains, masks the board and forwards");
+    Check(System(PowerSystemShutdown, "flush busS5 "), "a second announcement does not touch the board");
+    Check(System(PowerSystemWorking, "busS0 ") && !Admitted(), "nothing reopens the device after a shutdown");
+    Reset();
+    Check(Power(IRP_MN_QUERY_POWER, SystemPowerState, PowerSystemSleeping3, "busS3 ") && Admitted(), "a question about sleep changes nothing");
+    Check(Power(IRP_MN_WAIT_WAKE, SystemPowerState, PowerSystemShutdown, "busS5 ") && Admitted(), "wake requests change nothing");
     LockResult = STATUS_DELETE_PENDING;
-    Check(Power(IRP_MN_SET_POWER, SystemPowerState, PowerSystemShutdown, "next complete ") && !Ext.DmaHardwareUnavailable, "a removed device completes the request itself");
+    Check(System(PowerSystemSleeping3, "") && Request.IoStatus.Status == STATUS_DELETE_PENDING && Ext.IoAdmissionOpen, "a removed device completes the request itself");
 
     printf("%d checks, %d failed\n", Checks, Failures);
     return Failures == 0 ? 0 : 1;

@@ -668,6 +668,21 @@ LecDelayOneMillisecond(VOID)
     (VOID)KeDelayExecutionThread(KernelMode, FALSE, &interval);
 }
 
+/*
+ * A board that hangs must not hold up a power-down or STOP. While the device is
+ * closing, a wait ends after a short time instead of the full timeout.
+ */
+static
+BOOLEAN
+LecTransportPoll(
+    _In_ PLECS65_DEVICE_EXTENSION DevExt,
+    _In_ ULONG Poll
+    )
+{
+    return Poll < (DevExt->IoAdmissionOpen ?
+        LECS65_TRANSFER_TIMEOUT_POLLS : LECS65_TRANSFER_CLOSING_POLLS);
+}
+
 static
 NTSTATUS
 LecTransportWaitTxIdle(
@@ -686,7 +701,7 @@ LecTransportWaitTxIdle(
         return status;
     }
 
-    for (poll = 0; poll < LECS65_TRANSFER_TIMEOUT_POLLS; ++poll) {
+    for (poll = 0; LecTransportPoll(DevExt, poll); ++poll) {
         ULONG value = READ_REGISTER_ULONG(control);
 
         if ((value & 0x8000UL) == 0 &&
@@ -816,7 +831,7 @@ LecTransportReceive(
         ULONG words;
         ULONG i;
 
-        for (poll = 0; poll < LECS65_TRANSFER_TIMEOUT_POLLS; ++poll) {
+        for (poll = 0; LecTransportPoll(DevExt, poll); ++poll) {
             value = READ_REGISTER_ULONG(control);
             if ((value & 0x8000UL) != 0) {
                 break;
@@ -1155,9 +1170,10 @@ LecCommitLegacyInterruptMask(
     return STATUS_SUCCESS;
 }
 
+/* Original FUN_0001260E: acknowledge the sources that are latched now. */
 static
 NTSTATUS
-LecResetLegacyInterruptState(
+LecAcknowledgeInterruptSources(
     _In_ PLECS65_DEVICE_EXTENSION DevExt
     )
 {
@@ -1212,12 +1228,153 @@ LecResetLegacyInterruptState(
     }
 
     WRITE_REGISTER_ULONG(intst, interruptState);
+    return STATUS_SUCCESS;
+}
+
+/* Original FUN_000126EE: clear every latched source. */
+static
+NTSTATUS
+LecClearInterruptSources(
+    _In_ PLECS65_DEVICE_EXTENSION DevExt
+    )
+{
+    volatile ULONG* intst;
+    volatile ULONG* clrirq;
+    NTSTATUS status;
+
+    status = LecResolveRegister(DevExt, 0, 0x080, &intst);
+    if (!NT_SUCCESS(status)) return status;
+    status = LecResolveRegister(DevExt, 1, 0x008, &clrirq);
+    if (!NT_SUCCESS(status)) return status;
 
     WRITE_REGISTER_ULONG(clrirq, 3);
     WRITE_REGISTER_ULONG(intst, 0xFFFFFFFFUL);
     (VOID)READ_REGISTER_ULONG(intst);
 
     return STATUS_SUCCESS;
+}
+
+static
+NTSTATUS
+LecResetLegacyInterruptState(
+    _In_ PLECS65_DEVICE_EXTENSION DevExt
+    )
+{
+    NTSTATUS status = LecAcknowledgeInterruptSources(DevExt);
+
+    return NT_SUCCESS(status) ? LecClearInterruptSources(DevExt) : status;
+}
+
+/* Original FUN_00011A30: write every value the client has set again. */
+static
+VOID
+LecRewriteIndexedShadow(
+    _In_ volatile ULONG* Register,
+    _In_reads_(256) const USHORT* Shadow
+    )
+{
+    ULONG value = 0;
+    ULONG i;
+
+    for (i = 0; i < 256; ++i) {
+        if (Shadow[i] != 0xFFFFU) {
+            value = (i << 16) | Shadow[i];
+            WRITE_REGISTER_ULONG(Register, value);
+        }
+    }
+    WRITE_REGISTER_ULONG(Register, value);
+}
+
+/*
+ * Board state after a loss of power, in the order of original FUN_0001381E.
+ * The startup probe has already run. ERRM is not part of that function: the
+ * original writes it before the power-down, which does not survive the loss of
+ * power. The value and the place are those of its initial setup (0x14847).
+ *
+ * The caller holds IoLifecycleMutex and no request is running.
+ */
+NTSTATUS
+LecRestoreHardwareState(
+    _Inout_ PLECS65_DEVICE_EXTENSION DevExt
+    )
+{
+    volatile ULONG* errm;
+    volatile ULONG* mttctl;
+    volatile ULONG* mamData;
+    volatile ULONG* mamSeq;
+    volatile ULONG* hwInt;
+    ULONG value;
+    KIRQL oldIrql;
+    NTSTATUS status;
+
+    status = LecResolveRegister(DevExt, 0, 0x008, &errm);
+    if (!NT_SUCCESS(status)) return status;
+    status = LecResolveRegister(DevExt, 1, 0x080, &mttctl);
+    if (!NT_SUCCESS(status)) return status;
+    status = LecResolveRegister(DevExt, 1, 0x040, &mamData);
+    if (!NT_SUCCESS(status)) return status;
+    status = LecResolveRegister(DevExt, 1, 0x060, &mamSeq);
+    if (!NT_SUCCESS(status)) return status;
+    status = LecResolveRegister(DevExt, 1, 0x410, &hwInt);
+    if (!NT_SUCCESS(status)) return status;
+
+    status = LecAcknowledgeInterruptSources(DevExt);
+    if (!NT_SUCCESS(status)) return status;
+
+    InterlockedExchange(&DevExt->LegacyErrmShadow, (LONG)0xFFFFFFFFUL);
+    WRITE_REGISTER_ULONG(errm, 0xFFFFFFFFUL);
+    WRITE_REGISTER_ULONG(mttctl, 0);
+
+    if (DevExt->LegacyMamShadowInitialized) {
+        LecRewriteIndexedShadow(mamData, DevExt->LegacyMamShadow);
+    }
+    if (DevExt->LegacyMamSeqShadowInitialized) {
+        LecRewriteIndexedShadow(mamSeq, DevExt->LegacyMamSeqShadow);
+    }
+
+    status = LecClearInterruptSources(DevExt);
+    if (!NT_SUCCESS(status)) return status;
+
+    /*
+     * Command status bit 0x20 that came up with the board (0x174C8). The original
+     * does this after it enables the interrupts. Here it comes first, because the
+     * DPC reads and clears the same register.
+     */
+    value = READ_REGISTER_ULONG(hwInt);
+    if ((value & 0x20UL) != 0) {
+        WRITE_REGISTER_ULONG(hwInt, value & ~0x20UL);
+
+        KeAcquireSpinLock(&DevExt->LegacyEventLock, &oldIrql);
+        DevExt->LegacyCommandPendingMask |=
+            (USHORT)(DevExt->LegacyCommandEnableMask & 0x20U);
+        if (DevExt->LegacyEvent0 != NULL) {
+            KeSetEvent(DevExt->LegacyEvent0, IO_NO_INCREMENT, FALSE);
+        }
+        KeReleaseSpinLock(&DevExt->LegacyEventLock, oldIrql);
+    }
+
+    /* The interrupt handler must accept the first interrupt it enables. */
+    InterlockedExchange(&DevExt->DmaHardwareUnavailable, 0);
+    return LecCommitLegacyInterruptMask(DevExt, DevExt->ResumeInterruptMask);
+}
+
+/*
+ * The first of the three events of 0x00223100, which XStream calls HibernateUp:
+ * the board had no power. The original (0x138B2) signals it before it sets up the
+ * board. The caller here does it when requests are accepted again.
+ */
+VOID
+LecSignalLegacyResume(
+    _Inout_ PLECS65_DEVICE_EXTENSION DevExt
+    )
+{
+    KIRQL oldIrql;
+
+    KeAcquireSpinLock(&DevExt->LegacyEventLock, &oldIrql);
+    if (DevExt->LegacyEvent2 != NULL) {
+        KeSetEvent(DevExt->LegacyEvent2, IO_NO_INCREMENT, FALSE);
+    }
+    KeReleaseSpinLock(&DevExt->LegacyEventLock, oldIrql);
 }
 
 static
@@ -2597,7 +2754,8 @@ LecIoctlCfDc2110(
         const UCHAR* payload = record + 8;
         UCHAR* recordResult = SystemBuffer + outputOffset;
 
-        if (DevExt->DmaUnknownActive || DevExt->DmaHardwareUnavailable) {
+        if (DevExt->DmaUnknownActive || DevExt->DmaHardwareUnavailable ||
+            !DevExt->IoAdmissionOpen) {
             status = STATUS_DEVICE_NOT_READY;
             break;
         }
