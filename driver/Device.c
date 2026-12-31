@@ -80,8 +80,46 @@ LecReleaseLegacyEvents(
     DevExt->LegacyEvent2 = NULL;
     DevExt->LegacyEvent3 = NULL;
     DevExt->LegacyEvent4 = NULL;
+    DevExt->LegacyClientFile = NULL;
     DevExt->LegacyClientPaused = FALSE;
 
+    KeReleaseSpinLock(&DevExt->LegacyEventLock, oldIrql);
+
+    for (i = 0; i < RTL_NUMBER_OF(released); ++i) {
+        if (released[i] != NULL) {
+            ObDereferenceObject(released[i]);
+        }
+    }
+}
+
+/*
+ * The client closed the handle it registered its three events with. Nobody answers
+ * a pause request any more, so a wait that is running ends as well.
+ */
+VOID
+LecReleaseClientEvents(
+    _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
+    _In_opt_ PFILE_OBJECT OwnerFile
+    )
+{
+    PKEVENT released[3] = { NULL, NULL, NULL };
+    KIRQL oldIrql;
+    ULONG i;
+
+    KeAcquireSpinLock(&DevExt->LegacyEventLock, &oldIrql);
+    if (OwnerFile != NULL && DevExt->LegacyClientFile == OwnerFile) {
+        released[0] = DevExt->LegacyEvent2;
+        released[1] = DevExt->LegacyEvent3;
+        released[2] = DevExt->LegacyEvent4;
+        DevExt->LegacyEvent2 = NULL;
+        DevExt->LegacyEvent3 = NULL;
+        DevExt->LegacyEvent4 = NULL;
+        DevExt->LegacyClientFile = NULL;
+        DevExt->LegacyClientPaused = FALSE;
+        if (released[2] != NULL) {
+            KeSetEvent(released[2], IO_NO_INCREMENT, FALSE);
+        }
+    }
     KeReleaseSpinLock(&DevExt->LegacyEventLock, oldIrql);
 
     for (i = 0; i < RTL_NUMBER_OF(released); ++i) {

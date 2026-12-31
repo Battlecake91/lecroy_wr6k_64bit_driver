@@ -22,7 +22,7 @@ typedef LONG NTSTATUS;
 typedef enum { SystemPowerState = 0, DevicePowerState } POWER_STATE_TYPE;
 typedef union { SYSTEM_POWER_STATE SystemState; DEVICE_POWER_STATE DeviceState; } POWER_STATE;
 typedef struct { NTSTATUS Status; ULONG_PTR Information; } IO_STATUS_BLOCK, *PIO_STATUS_BLOCK;
-typedef struct { UCHAR MinorFunction; struct { struct { POWER_STATE_TYPE Type; POWER_STATE State; } Power; } Parameters; } IO_STACK_LOCATION, *PIO_STACK_LOCATION;
+typedef struct { UCHAR MinorFunction; struct { struct { POWER_STATE_TYPE Type; POWER_STATE State; } Power; } Parameters; void* FileObject; } IO_STACK_LOCATION, *PIO_STACK_LOCATION;
 typedef struct { void* DeviceExtension; } DEVICE_OBJECT, *PDEVICE_OBJECT;
 struct _IRP;
 typedef NTSTATUS (*PIO_COMPLETION_ROUTINE)(PDEVICE_OBJECT, struct _IRP*, PVOID);
@@ -138,6 +138,9 @@ static NTSTATUS LecRestoreHardwareState(PLECS65_DEVICE_EXTENSION d)
 }
 static void LecPauseLegacyClient(PLECS65_DEVICE_EXTENSION d) { if (d->Started && !d->IoAdmissionOpen) Wrong("client asked after the device closed"); if (Mutex) Wrong("asked under the mutex"); Note("pause"); }
 static void LecSignalLegacyResume(PLECS65_DEVICE_EXTENSION d) { Note(d->IoAdmissionOpen ? "signal" : "signal-closed"); }
+
+static void LecReleaseClientEvents(PLECS65_DEVICE_EXTENSION d, void* file) { (void)d; if (file != &Request) Wrong("another file"); Note("client"); }
+static void LecReleaseTransfersForFile(PLECS65_DEVICE_EXTENSION d, void* file) { (void)d; if (file != &Request) Wrong("another file"); Note("transfers"); }
 
 #define IoGetCurrentIrpStackLocation(i) (&(i)->Stack)
 #define IoAcquireRemoveLock(l, i) ((i)->Locked += NT_SUCCESS(LockResult), LockResult)
@@ -321,6 +324,8 @@ int main(void)
     }
     Check(Power(IRP_MN_QUERY_POWER, SystemPowerState, PowerSystemShutdown, "busS5 ") && Power(IRP_MN_QUERY_POWER, SystemPowerState, PowerSystemWorking, "busS0 ") &&
         Power(IRP_MN_QUERY_POWER, DevicePowerState, PowerDeviceD3, "busD3 ") && Admitted(), "other questions do not");
+    memset(&Request, 0, sizeof(Request)); Request.Stack.FileObject = &Request; Log[0] = 0;
+    Check(LecS65Cleanup(&Device, &Request) == STATUS_SUCCESS && strcmp(Log, "client transfers ") == 0 && Request.Completed == 1 && !Request.Locked, "a closed handle gives back its events and transfers");
     Check(Power(IRP_MN_WAIT_WAKE, SystemPowerState, PowerSystemShutdown, "busS5 ") && Admitted(), "wake requests change nothing");
     LockResult = STATUS_DELETE_PENDING;
     Check(System(PowerSystemSleeping3, "") && Request.IoStatus.Status == STATUS_DELETE_PENDING && Ext.IoAdmissionOpen, "a removed device completes the request itself");

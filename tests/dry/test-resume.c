@@ -23,15 +23,18 @@ typedef UCHAR HOST_IRQL;
 #define KeDelayExecutionThread(m, a, t) (sprintf(Log + strlen(Log), "%lldus ", -(t)->QuadPart / 10), 0)
 #define IO_NO_INCREMENT 0
 typedef struct { UCHAR* Bar[3]; ULONG BarLength[3]; BOOLEAN Started; volatile LONG DmaHardwareUnavailable, LegacyErrmShadow;
-    volatile ULONG InterruptEnableShadow; ULONG ResumeInterruptMask; int LegacyEventLock; int *LegacyEvent0, *LegacyEvent2, *LegacyEvent3, *LegacyEvent4; BOOLEAN LegacyClientPaused;
+    volatile ULONG InterruptEnableShadow; ULONG ResumeInterruptMask; int LegacyEventLock; int *LegacyEvent0, *LegacyEvent2, *LegacyEvent3, *LegacyEvent4; void* LegacyClientFile; BOOLEAN LegacyClientPaused;
     USHORT LegacyCommandPendingMask, LegacyCommandEnableMask, LegacyMamShadow[256], LegacyMamSeqShadow[256];
     BOOLEAN LegacyMamShadowInitialized, LegacyMamSeqShadowInitialized; } LECS65_DEVICE_EXTENSION, *PLECS65_DEVICE_EXTENSION;
 
 static UCHAR Bar0[0x200], Bar1[0x1000], Bar2[0x10];
 static LECS65_DEVICE_EXTENSION Dev;
 static char Log[1024];
-static int Checks, Failures, Lock, Event0, Event2, Down, Ready, Answers, References;
+static int Checks, Failures, Lock, Event0, Event2, Down, Ready, Answers, References, Base, CloseInWait, FileA, FileB;
 typedef int* PKEVENT;
+typedef void* PFILE_OBJECT;
+typedef char KPROCESSOR_MODE;
+static int EventType, *ExEventObjectType = &EventType;
 
 static const char* Name(const volatile void* p, char* text)
 {
@@ -56,12 +59,21 @@ static void HostWrite(volatile ULONG* p, ULONG v)
 #define ObReferenceObject(e) (References++)
 #define ObDereferenceObject(e) (References--)
 #define LECS65_CLIENT_PAUSE_MS 30000UL
+void LecReleaseClientEvents(PLECS65_DEVICE_EXTENSION, PFILE_OBJECT);
 static NTSTATUS HostWait(int* e, LARGE_INTEGER* t)
 {
-    sprintf(Log + strlen(Log), "%swait%lld ", e == &Ready && !Ready && Down && !Lock && References == 1 ? "" : "WRONG-", -t->QuadPart / 10000);
-    Dev.LegacyEvent3 = Dev.LegacyEvent4 = NULL; /* the client may close its handle meanwhile */
+    sprintf(Log + strlen(Log), "%swait%lld ", e == &Ready && !Ready && Down && !Lock && References == Base + 1 ? "" : "WRONG-", -t->QuadPart / 10000);
+    if (CloseInWait) { LecReleaseClientEvents(&Dev, &FileA); return Ready ? STATUS_SUCCESS : (strcat(Log, "NOT-WOKEN "), STATUS_TIMEOUT); }
+    Dev.LegacyEvent3 = Dev.LegacyEvent4 = NULL;
     return Answers ? STATUS_SUCCESS : STATUS_TIMEOUT;
 }
+static NTSTATUS HostByHandle(void* h, PKEVENT* e)
+{
+    static PKEVENT events[] = { NULL, &Event2, &Down, &Ready };
+    if ((size_t)h == 0 || (size_t)h > 3) return STATUS_INVALID_HANDLE;
+    *e = events[(size_t)h]; References++; return STATUS_SUCCESS;
+}
+#define ObReferenceObjectByHandle(h, a, t, m, e, i) ((void)(m), (void)(t), HostByHandle((h), (PKEVENT*)(e)))
 #define KeWaitForSingleObject(e, a, b, c, t) HostWait((e), (t))
 #define LecTrace(...) ((void)0)
 #include "extracted.inc"
@@ -125,6 +137,23 @@ int main(void)
         Event2 = 0; LecSignalLegacyResume(&Dev);
         Check(Event2 == 0, "a client that is not paused gets no signal it would keep");
     }
+    for (CloseInWait = 0; CloseInWait <= 1; CloseInWait++) {
+        ULONG handles[3] = { 1, 2, 3 };
+        Reset(0, 0, 0); References = 0; Base = 3; Down = Ready = 0;
+        Check(LecIoctlSetThreeEvents(&Dev, handles, sizeof(handles), 0, 1, &FileA) == STATUS_SUCCESS && References == 3 && Dev.LegacyClientFile == &FileA, "the driver keeps the events and the handle they came through");
+        LecReleaseClientEvents(&Dev, &FileB); LecReleaseClientEvents(&Dev, NULL);
+        Check(References == 3 && Dev.LegacyEvent4 == &Ready, "another handle that closes changes nothing");
+        if (CloseInWait) {
+            LecPauseLegacyClient(&Dev);
+            Check(strcmp(Log, "wait30000 ") == 0, "a client that ends while it is asked also ends the wait");
+        } else LecReleaseClientEvents(&Dev, &FileA);
+        Check(References == 0 && Lock == 0 && !Dev.LegacyEvent2 && !Dev.LegacyEvent3 && !Dev.LegacyEvent4 && !Dev.LegacyClientFile && !Dev.LegacyClientPaused, "after its handle is closed nothing is left");
+        Log[0] = 0; Down = 0; Event2 = 0; LecPauseLegacyClient(&Dev); LecSignalLegacyResume(&Dev);
+        Check(Log[0] == 0 && Down == 0 && Event2 == 0, "a client that is gone is not asked, so sleep does not wait");
+        handles[2] = 9; References = 0;
+        Check(LecIoctlSetThreeEvents(&Dev, handles, sizeof(handles), 0, 1, &FileA) == STATUS_INVALID_HANDLE && References == 0 && !Dev.LegacyClientFile, "a bad handle registers nothing");
+    }
+    CloseInWait = 0;
 
     Reset(0, 0, 0); *(ULONG*)Bar0 = 0x41;
     Check(LecRunLegacyStartupProbe(&Dev) == STATUS_SUCCESS &&

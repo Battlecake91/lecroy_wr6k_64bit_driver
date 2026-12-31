@@ -297,6 +297,7 @@ typedef struct _LECS65_DEVICE_EXTENSION {
     PKEVENT LegacyEvent2;
     PKEVENT LegacyEvent3;
     PKEVENT LegacyEvent4;
+    PFILE_OBJECT LegacyClientFile; /* registered events 2 to 4; compared only */
     BOOLEAN LegacyClientPaused; /* asked before sleep; under LegacyEventLock */
     UCHAR LegacyFlagByte;
     UCHAR ReservedLegacy;
@@ -369,6 +370,7 @@ VOID LecSignalLegacyResume(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
 
 VOID LecDisableInterfaces(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
 VOID LecReleaseLegacyEvents(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
+VOID LecReleaseClientEvents(_Inout_ PLECS65_DEVICE_EXTENSION DevExt, _In_opt_ PFILE_OBJECT OwnerFile);
 
 NTSTATUS LecReadPciConfig(
     _Inout_ PLECS65_DEVICE_EXTENSION DevExt,

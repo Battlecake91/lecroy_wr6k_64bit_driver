@@ -539,7 +539,8 @@ LecIoctlSetThreeEvents(
     _In_reads_bytes_(InputLength) PVOID SystemBuffer,
     _In_ ULONG InputLength,
     _In_ ULONG OutputLength,
-    _In_ KPROCESSOR_MODE AccessMode
+    _In_ KPROCESSOR_MODE AccessMode,
+    _In_opt_ PFILE_OBJECT OwnerFile
     )
 {
     PULONG handles;
@@ -606,6 +607,7 @@ LecIoctlSetThreeEvents(
     DevExt->LegacyEvent2 = event2;
     DevExt->LegacyEvent3 = event3;
     DevExt->LegacyEvent4 = event4;
+    DevExt->LegacyClientFile = OwnerFile;
     DevExt->LegacyClientPaused = FALSE;
 
     KeReleaseSpinLock(&DevExt->LegacyEventLock, oldIrql);
@@ -4912,7 +4914,8 @@ LecS65DeviceControl(
             systemBuffer,
             inputLength,
             outputLength,
-            Irp->RequestorMode);
+            Irp->RequestorMode,
+            stack->FileObject);
         information = 0;
         break;
 

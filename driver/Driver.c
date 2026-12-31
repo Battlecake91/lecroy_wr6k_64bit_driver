@@ -338,6 +338,7 @@ LecS65Cleanup(PDEVICE_OBJECT DeviceObject, PIRP Irp)
     PLECS65_DEVICE_EXTENSION devExt = DeviceObject->DeviceExtension;
     NTSTATUS status = IoAcquireRemoveLock(&devExt->RemoveLock, Irp);
     if (NT_SUCCESS(status)) {
+        LecReleaseClientEvents(devExt, IoGetCurrentIrpStackLocation(Irp)->FileObject);
         LecReleaseTransfersForFile(devExt, IoGetCurrentIrpStackLocation(Irp)->FileObject);
         IoReleaseRemoveLock(&devExt->RemoveLock, Irp);
     }
