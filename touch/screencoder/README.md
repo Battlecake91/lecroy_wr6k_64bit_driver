@@ -60,5 +60,8 @@ Version 1.0.0.1 crashed the system at the first sleep (bug check `0x10D`, parame
 `0xD`, `\Driver\sctouch`). It declared itself the power policy owner, but HIDCLASS owns the
 power policy of its collections. Version 1.0.0.2 leaves it there. Do not use 1.0.0.1.
 
-Not verified: restart, sleep and resume, disable/enable, uninstall, Driver Verifier, and the
+With 1.0.0.2 a restart and one sleep of 29 s passed without a crash, and all devices came
+back. Touch input after the sleep was not checked.
+
+Not verified: disable/enable, uninstall, Driver Verifier, and the
 accuracy after calibration.
