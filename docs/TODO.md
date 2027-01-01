@@ -2,12 +2,10 @@
 
 This file tracks unfinished work and deferred features. The current, verified capabilities are summarized in the [README](../README.md); durable reverse-engineering evidence belongs in the [architecture](legacy-driver-architecture.md), [coverage audit](legacy-executable-code-coverage.md) and other canonical technical docs. Entries here are not claims of implemented functionality.
 
-## Merge into main
+## Repository cleanup
 
-- [ ] **Take `integration/main-merge-20270101` into `main`.** Owner decision. The merged driver
-  0.2027.101.2 passed the hardware batch and the native XStream suite.
-- [ ] **Review the 47 open pull requests** from October and November 2026 after the merge.
-  They belong to superseded branches. Owner decision.
+- [ ] **Close the 47 open pull requests** from October and November 2026. They belong to
+  superseded branches. Owner decision.
 
 ## Open blockers after the 8 GiB regression
 
