@@ -9,8 +9,8 @@ specific proportion of the proprietary original C/C++ source is recovered.
 |---|---:|---|
 | Reference x86 `LecS65AcqDrv.sys` | 64,384 bytes (62.875 KiB) | **Whole PE file**: headers, executable code, imports, data, alignment, etc.; not 64,384 bytes of original source or instructions. The binary is not redistributed. |
 | Original top-level DeviceControl dispatch values identified | 27/27 (100% of the identified dispatch inventory) | The entry-point map is recovered, not every reachable helper, branch, or nested command. |
-| Native x64 top-level cases represented | 25/27 (92.6%) on `main` and this branch, 24/27 on `feature/oem100-ram-dma32` | All but one have varying degrees of functionality; `0xCFDD219F` is deliberately gated here and implemented on `feature/common-buffer-pool-20261230`. This is not a code-byte or fully-working-feature percentage. |
-| Top-level original cases absent from native x64 switch | 2/27, on `feature/oem100-ram-dma32` 3/27 | `0x00223088`, `0xCFDC2130`, on the feature branch also `0x0022303C`; their original semantics have already been partially or substantially analyzed. |
+| Native x64 top-level cases represented | 25/27 (92.6%) | All have varying degrees of functionality. This is not a code-byte or fully-working-feature percentage. |
+| Top-level original cases absent from native x64 switch | 2/27 | `0x00223088`, `0xCFDC2130`; their original semantics have already been partially or substantially analyzed. |
 | Explicit plain function-address entries in `ghidra_scripts/targets.txt` | 85 distinct requested addresses | Selection requests, **not** an independently audited count of successfully decompiled or completely understood original functions. Other ASM/XREF/field/pointer-table requests exist. |
 | Original executable machine-code bytes fully understood and ported | **Not measured** | There is currently no defensible `N KiB / M KiB` statistic. The selected Ghidra C exports cannot be compared in file-byte size with the original PE. |
 
@@ -121,13 +121,13 @@ return `0xC000000D` in the original and `0xC0000206` in the x64 driver.
 
 | IOCTL | Open point | Missing evidence | Effect on the x64 driver |
 | --- | --- | --- | --- |
-| `0x00222C00`, `0x00222C04` | Buzzer pulse and conditional delay are not reproduced; the flag is stored but unused. On `feature/common-buffer-pool-20261230` the wait is limited to 214748 ms since `012e0a9` | None. Parity decision | On this branch, long waits are possible that the original never makes |
-| `0x0022303C` | Never run on x64 hardware | One approved same-value test on a suitable register | Decides whether the case is ported to the feature branch |
+| `0x00222C00`, `0x00222C04` | Buzzer pulse and conditional delay are not reproduced; the flag is stored but unused. The wait is limited to 214748 ms since `012e0a9` | None. Parity decision | Small timing differences only |
+| `0x0022303C` | No register written on x64 hardware. 28 of 43 entries are refused since `b92ea8e` | One approved same-value test on a suitable register | The service page of XStream can write 15 registers |
 | `0xCFDC2110` | Several opcodes are rejected, including family 1 `0x92` and family 2 `0x03` | Captured requests with length, opcode and status, plus the firmware response to the 130-byte form | The gate stays closed for these opcodes |
 | `0xCFDC2138` | Only the one-channel, 15-byte form is accepted | A captured multi-channel request with its MAM sequence | Multi-channel requests fail |
 | `0xCFDC2180` | The original signals the new event when a status is already pending; the x64 driver only clears it | A trace showing whether XStream registers while a status is pending | A wake-up can be lost in that case |
-| `0xCFDC21C4` | A raw INTEN write bypasses the interrupt shadow on this branch. On `feature/common-buffer-pool-20261230` the request is refused since `fbb3469` | None for XStream: no recording of the original driver contains it | No known client needs it |
-| `0xCFDD219F` | Gated on this branch. The one-channel form is implemented on `feature/common-buffer-pool-20261230` (`54dbae0`) and confirmed by 4812 completed roll-mode transfers on 2026-12-30 (64 to 448 bytes per unit, 1 to 4 units, 32-bit caller) | A captured multi-channel request. None was ever observed | Roll mode works with one request per MAMSEQ channel. Multi-channel requests stay rejected |
+| `0xCFDC21C4` | The original writes any register. The x64 driver refuses the request since `fbb3469` | None for XStream: no recording of the original driver contains it | No known client needs it |
+| `0xCFDD219F` | The one-channel form is implemented (`54dbae0`) and confirmed by 4812 completed roll-mode transfers on 2026-12-30 (64 to 448 bytes per unit, 1 to 4 units, 32-bit caller) | A captured multi-channel request. None was ever observed | Roll mode works with one request per MAMSEQ channel. Multi-channel requests stay rejected |
 | `0x00223088` | Absent | See below | Stays absent |
 | `0xCFDC2130` | Absent | See below | Stays absent |
 

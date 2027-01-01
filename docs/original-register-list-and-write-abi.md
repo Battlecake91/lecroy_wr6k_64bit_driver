@@ -294,14 +294,15 @@ The compatibility decision has now been turned into source code. Native
 - indices `>= 43` are rejected with `STATUS_INVALID_PARAMETER`;
 - the target descriptor comes only from `g_LecLegacyRegisterList[index]`;
 - normal BAR presence/alignment/range validation is applied before MMIO;
-- INTEN is routed through the existing interrupt-mask helper;
+- 28 entries are refused with STATUS_ACCESS_DENIED since `b92ea8e`: the eight read-only
+  ones and 20 that only the driver may program (DMA, interrupts, START, JTAG, GPIO, ONEWIRE);
 - existing ERRM and SPICTL native shadows are synchronized before their MMIO
   write;
 - successful completion returns `Information = 0`.
 
 This deliberately does not reproduce the original x86 unchecked
-`pointerTable[index]` access. The source has not yet been Windows-built,
-installed or validated on the physical scope. The first eventual live check
+`pointerTable[index]` access. The function is built and was installed on the scope with
+0.2027.101.1, but no register was written with it. The first eventual live check
 must read the current value of a known register and write exactly that freshly
 read value back.
 

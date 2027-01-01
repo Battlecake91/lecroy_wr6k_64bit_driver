@@ -3,6 +3,10 @@
 Baseline: `main` at `4d42cc82e18ac6ecde65d57cb67149cc03908f1d` (2026-10-04).
 Input: static original-Ghidra-to-native-source comparison handed off by the analysis workstream. This is **not** a new build, runtime test, or hardware verification. Selected native findings were cross-checked against the baseline source. Findings and proposed remedies below are not claims that a fix has landed.
 
+> Update 2027-01-01: the merged driver already handles most P0 items and several P1 items.
+> Current state: [driver review](driver-review-2026-12-30.md) and [TODO](TODO.md). The text below
+> describes the baseline of 2026-10-04.
+
 ## Scope and evidence levels
 
 - **Source-confirmed:** a behavior or missing synchronization is visible in the inspected native implementation; does not prove a crash has occurred.

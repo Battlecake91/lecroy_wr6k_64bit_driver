@@ -84,11 +84,12 @@ accepts exactly one 266-byte METHOD_BUFFERED input and zero output, interprets
 DWORD `+0x101` as the zero-based register-list index and DWORD `+0x106` as
 the requested value, rejects indices outside the known 43-entry table, resolves
 the target only through `g_LecLegacyRegisterList`, and preserves
-`Information = 0`. Existing x64 shadows for INTEN, ERRM and SPICTL are kept
-coherent. The original x86 unchecked pointer-table access is not reproduced.
+`Information = 0`. Existing x64 shadows for ERRM and SPICTL are kept coherent.
+Read-only entries and the registers that only the driver may program are refused
+(see [register list and write ABI](original-register-list-and-write-abi.md)). The original x86 unchecked pointer-table access is not reproduced.
 
 Current top-level source coverage is therefore **25/27 original cases present**,
-including one deliberately gated `CFDD219F`; only `0x00223088` Dallas WRITE and
+including `CFDD219F` in its observed one-channel form; only `0x00223088` Dallas WRITE and
 `0xCFDC2130` serial FPGA/GPIO programming remain absent. An additional
 `0x00222400` case is outside the original 27-case dispatcher. Presence of an
 outer case does not prove full behavior; see [the x86/x64 gap audit](legacy-x86-x64-gap-audit.md). This is a
@@ -139,15 +140,13 @@ ABI](original-register-list-and-write-abi.md).
 
 ## Historical native x64 coverage snapshot (2026-09-30)
 
-Superseded: `main` and this branch now also contain `0x0022303C`, so the count
-is 25/27. The branch `feature/oem100-ram-dma32` lacks that case and stays at 24/27.
+Superseded: the driver now also contains `0x0022303C`, so the count is 25/27. The branch `feature/oem100-ram-dma32` lacks that case and stays at 24/27.
 
 The captured original x86 build identifies **27 top-level IOCTL dispatch
 values** (26 buffered, one METHOD_NEITHER). The newly source-implemented `0xCFDC2400` pending-control case
 brings the native x64 top-level switch to **24/27 represented**
 (23 having varying degrees of functional implementation, one
-deliberately gated: `0xCFDD219F`, implemented since on
-`feature/common-buffer-pool-20261230` in `54dbae0`). **Three** original values still
+deliberately gated: `0xCFDD219F`, implemented since in `54dbae0`). **Three** original values still
 lack any top-level x64 case. The separate observed x64
 `0x00222400` handler is outside the 27-value original inventory.
 
@@ -190,8 +189,7 @@ persistent bit-31 behavior still lack a real runtime test.
 See [CFDC2194 status-latch investigation](
 cfdc2194-status-latch-investigation.md).
 
-`0xCFDD219F` is gated on this branch. Its observed one-channel form is implemented on
-`feature/common-buffer-pool-20261230` and verified on the scope (see
+`0xCFDD219F` is implemented in its observed one-channel form and verified on the scope (see
 [RAM/DMA compatibility](oem100-ram-dma-compatibility.md)).
 Other represented top-level handlers (especially nested `0xCFDC2110`
 and variant `0xCFDC2138`) do not imply full behavior for all original
@@ -357,8 +355,7 @@ The driver returns one 32-bit value and uses `READ_REGISTER_ULONG`.
 
 ## Generic register write: 0xCFDC21C4
 
-Refused with STATUS_ACCESS_DENIED on `feature/common-buffer-pool-20261230` since
-`fbb3469`. The original behavior is described below.
+Refused with STATUS_ACCESS_DENIED since `fbb3469`. The original behavior is described below.
 
 Accepted forms:
 

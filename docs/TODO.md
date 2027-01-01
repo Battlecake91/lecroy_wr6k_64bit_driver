@@ -2,6 +2,14 @@
 
 This file tracks unfinished work and deferred features. The current, verified capabilities are summarized in the [README](../README.md); durable reverse-engineering evidence belongs in the [architecture](legacy-driver-architecture.md), [coverage audit](legacy-executable-code-coverage.md) and other canonical technical docs. Entries here are not claims of implemented functionality.
 
+## Merge into main
+
+- [ ] **Take `integration/main-merge-20270101` into `main`.** Owner decision. The merged driver
+  0.2027.101.1 passed the hardware batch and the native XStream suite.
+- [ ] **Install and test 0.2027.101.2** (`148d202`), which closes R18. Owner approval needed.
+- [ ] **Review the 47 open pull requests** from October and November 2026 after the merge.
+  They belong to superseded branches. Owner decision.
+
 ## Open blockers after the 8 GiB regression
 
 Evidence for all items: [RAM/DMA compatibility](oem100-ram-dma-compatibility.md).
@@ -41,14 +49,14 @@ Evidence for all items: [RAM/DMA compatibility](oem100-ram-dma-compatibility.md)
   `9e89027`, `09af194` and `7f76b4d`.
 - [x] **Fix the power policy of the ScreenCoder touch driver.** Version 1.0.0.2 (`2cf63e7`).
 - [x] **Test sleep with and without XStream.** 0.2026.1231.5 (`7f76b4d`) passed both.
-- [ ] **Merge the native XStream suite** (T2, T4). `test-xstream-native.vbs` detects
-  failed and stale acquisitions. Then retire or port `test-xstream-e2e.ps1` and
+- [ ] **Connect the native XStream suite** (T2, T4). `test-xstream-native.vbs` detects
+  failed and stale acquisitions. Retire or port `test-xstream-e2e.ps1` and
   connect the new suite to `test-driver.ps1`.
 
 ## Active compatibility work
 
-- [ ] **P0: make STOP/SURPRISE_REMOVE/REMOVE and failed START safe.** Implement complete outstanding-I/O/remove lifetime tracking and admission gating; quiesce DMA before freeing descriptors; mask hardware IRQs before unmapping BARs; drain ISR/DPC work; cancel and synchronize the embedded kernel timer; fail or strictly isolate active DMA when interrupt connection fails. Use software-only failure/race coverage before any scope validation. Evidence and staged plan: [legacy x86/x64 gap audit](legacy-x86-x64-gap-audit.md).
-- [ ] **P1: restore lifecycle and ABI parity.** Add PnP/power state transitions and MAM/IRQ cache restoration; file/process CLEANUP ownership; coherent INTEN/ERRM/SPICTL register shadows and cached type-2 readback; CFDC2180 pending-event replay. Then address missing CFDC2110 opcodes and multi-channel acquisition. Dallas WRITE and serial FPGA programming remain required but hardware-gated until safe isolated validation. See [gap audit](legacy-x86-x64-gap-audit.md).
+- [ ] **P0: qualify STOP, SURPRISE_REMOVE, REMOVE and failed START.** The driver has a remove lock and request admission, masks the board before it disconnects the interrupt (R8), flushes the DPC, cancels the timer, and refuses DMA without a connected interrupt. Still missing: Driver Verifier and the abnormal cases on hardware. Background: [gap audit](legacy-x86-x64-gap-audit.md).
+- [ ] **P1: restore the remaining ABI parity.** Done: sleep and resume (R17), cleanup per handle (R10), no register write past the interrupt shadow (R7, R18). Open: CFDC2180 pending-event replay, missing CFDC2110 opcodes and multi-channel acquisition. Dallas WRITE and serial FPGA programming stay hardware-gated until safe isolated validation. See [gap audit](legacy-x86-x64-gap-audit.md).
 
 - [ ] **Compare original WDM lifetime/dispatch semantics against the native x64 implementation.** The static original-driver audit now establishes **527** internal functions and **28** exact `IRP_MJ` dispatch slots: `CREATE=0x10E3A`, `CLOSE=0x10EAF`, `CLEANUP=0x10F30`, `READ/WRITE=0x118E4`, `DEVICE_CONTROL=0x11018`, `POWER=0x1B096`, `SYSTEM_CONTROL=0x10CEA`, `PNP=0x1A6EA`; the remaining 19 majors use `0x10C18` (STATUS_NOT_IMPLEMENTED). Align actual IRP ownership, queued cancel/completion, PnP/power transitions and unknown-IOCTL hardening with the new reference [architecture](legacy-driver-architecture.md). Review the exact PnP/power minor policy flags and the three 32-byte hardware helper records when necessary. This is a documentation/ABI comparison task before any source changes or hardware regression.
 
@@ -61,7 +69,7 @@ Evidence for all items: [RAM/DMA compatibility](oem100-ram-dma-compatibility.md)
 
 - [x] **Validate newly implemented read-only `0x00223044`:** owner-reported real-scope `lecdiag start-register` PASS on 2026-09-29. Legacy four-byte START/FVER returned `0x00000002`, and an independent generic register read of BAR0+0x000 also returned `0x00000002`. The earlier non-elevated signed-load attempt / `ERROR_INVALID_FUNCTION` result is superseded for this IOCTL. Detailed successful build/install logs were not supplied. The immediate post-change XStream/AP015 regression was subsequently owner-reported working (see next completed item).
 - [x] **Immediate post-`0x00223044` XStream regression:** after successful physical register comparison, the owner replied `Ja klappt soweit alles` to the existing acquisition/control/AP015 checklist. No observed regression in the exercised baseline; not an instrumented full test matrix.
-- [x] **Update original/x64 top-level coverage inventory:** 27 original dispatch values identified, **25 now have native x64 cases**, including `0xCFDD219F` in its observed one-channel form (`54dbae0`). Two absent cases remain: `0x00223088` Dallas WRITE and `0xCFDC2130` serial FPGA/GPIO writer. `0x0022303C` SetOneRegister is built but its register write is not hardware-verified. The newest `CFDC2400` case has passed its owner-reported on-scope zero-mask positive ABI diagnostic; its post-change XStream regression remains open. `0xCFDC2194` was source-implemented, Windows-built, test-signed/installed and passed its idle 29-byte hardware diagnostic on 2026-09-30; the subsequent owner-reported XStream regression found no malfunction; nonzero ERRS ISR capture remains untested. See [IOCTL map](ioctl-map.md).
+- [x] **Update original/x64 top-level coverage inventory:** 27 original dispatch values identified, **25 now have native x64 cases**, including `0xCFDD219F` in its observed one-channel form (`54dbae0`). Two absent cases remain: `0x00223088` Dallas WRITE and `0xCFDC2130` serial FPGA/GPIO writer. `0x0022303C` SetOneRegister is built and installed, but no register was written with it on hardware; 28 of 43 entries are refused since `b92ea8e` (R18). The newest `CFDC2400` case has passed its owner-reported on-scope zero-mask positive ABI diagnostic; its post-change XStream regression remains open. `0xCFDC2194` was source-implemented, Windows-built, test-signed/installed and passed its idle 29-byte hardware diagnostic on 2026-09-30; the subsequent owner-reported XStream regression found no malfunction; nonzero ERRS ISR capture remains untested. See [IOCTL map](ioctl-map.md).
 - [x] **Find the original `0xCFDC2194` status producer:** the owner's 2026-09-30 Ghidra run proved original ISR `FUN_000108D6` writes `OR DWORD [main+0x134A]` at 0x10958 and `OR BYTE [main+0x134D],0x80` at 0x10A67. Original `FUN_00012BAE` uses the equivalent `hardware-subobject+0x116A`. The source-level relationship is established; no invented zero-stub.
 - [x] **Stage native `0xCFDC2194` handler in source:** added ISR ERRS latch/CLRERR/ERRS acknowledgment and one-microsecond reassertion check; original 29-byte read-and-clear, `lecdiag error-status`, and corrected `CFDC2190` input type/ERRM inversion semantics. Subsequently built/installed and its idle 29-byte diagnostic passed on real hardware; nonzero ISR status capture remains unverified.
 - [x] **Build, sign/load and validate the idle positive ABI of new `CFDC2194`:** owner supplied actual 2026-09-30 00:23 local `build-sign-load-driver.ps1` transcript: x64 Debug build 0 warnings/0 errors; x64 lecdiag built; SYS/CAT signed; Inf2Cat 0 errors/0 warnings; installed `oem99.inf`; device restarted; driver build=1002 and PCI passive read passed. With XStream closed, `lecdiag error-status` returned `0x00000000` and `PASS: original 29-byte response layout verified.` This does not test nonzero ERRS ISR capture or status bit 31.

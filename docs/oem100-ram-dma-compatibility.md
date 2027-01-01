@@ -1714,3 +1714,51 @@ second sleep: 21 PASS, 0 FAIL, 1 SKIP. The touch devices work.
 **Not tested.** Sleep during a self-calibration or a transfer of long records. Hibernation
 (S4), hybrid sleep and fast startup cannot occur on this instrument, because hibernation is
 switched off.
+
+## Merged driver (2027-01-01)
+
+The local branch `integration/main-merge-20270101` starts at `main` `8158c71` and joins the pool
+driver, the docs, the test corrections and the touch driver. From `analysis/re-closure-20261230`
+only its three documentation commits were taken, because that branch carries the older DMA code.
+
+In `driver/` the merge result `e1750eb` differs from `7f76b4d` (0.2026.1231.5) only by
+`SetOneRegister` (`0x0022303C`) from `main`. Installed as oem133.inf / 0.2027.101.1:
+
+    SYS CC003276CA24A7A64782AA0907B121CEE96A3B41EC1175184ACC4ADD2DA3CE03
+    INF 56E8445965ACAA1693A703CA17C5EEE5228F0E70DB065307242A46550D405847
+    CAT 48E754E34D81B0841857FECF2DAACFD8FA05850DD15D739BD975B142A96649E5
+
+Rollback: `pnputil /delete-driver oem133.inf /uninstall`. The device then uses
+0.2026.1231.5 (oem132.inf).
+
+| Check | Result |
+| --- | --- |
+| Offline tests, integration test, release build | 16 of 16, PASS, PASS |
+| Hardware batch after the installation and after the suite | 11/11 both times |
+| Native XStream suite, 12 M samples on four channels and roll mode included | 21 PASS, 0 FAIL, 1 SKIP (no probe name given) |
+| Recorded driver requests | 28,724, none failed, no `0x0022303C` among them |
+
+Sleep was not repeated with this package. Its power code is unchanged.
+
+**SetOneRegister reopened a closed path (R18).** The function from `main` checked length and
+index only. Any logged-on user who can open the device could write the DMA address and GO
+registers, ONEWIRE and GPIODAT. The raw register write `0xCFDC21C4` has been refused for exactly
+this reason since `fbb3469`. XStream uses `SetOneRegister` only on its service page for kernel
+PCI registers; no recording of normal operation contains it.
+
+`b92ea8e` refuses 28 of the 43 entries with STATUS_ACCESS_DENIED:
+
+- programmed by the driver only: ERRS, START, SGTA, IIMTC, IIMCL, INTST, INTEN, CLRERR, CLRIRQ,
+  JTAGNUM, JTAGDAT, MAMDAT, MAMPGO, MAMSEQ, MAMRGO, MTTCTL, MTTRGO, GPIODIR, GPIODAT, ONEWIRE;
+- read-only: FVER, IIMST, SPIDIN, JTAGDIN, MTTNUM, ACQFVER, RMICUM, ACQCUM.
+
+The other 15 stay writable, among them TxCount, the only register the original client was
+recorded writing. The new `test-set-one-register` runs the real function and the real table on
+the host: 13 checks PASS, six deliberate faults caught. All 17 offline tests, the
+integration test and the release build pass.
+
+Packaged as 0.2027.101.2 from `148d202`, not installed:
+
+    SYS 4DC7774AB47718EB6751E56722C10C53F9989BADCE2BC28B2F59A50EE3AE1336
+    INF B65F74B06E3D911B962C230FA7390CFE1B28A822180A1B78EB6F4809AA0510ED
+    CAT 18C3021AA0B465AB2733B8D8E510C1B09E11BD2783439F3B3880896789264415
