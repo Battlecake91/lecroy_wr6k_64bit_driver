@@ -15,13 +15,8 @@ It is not a project history, changelog, investigation log, or handoff archive.
 
 ## 2. Project goal and mandatory development contract
 
-Owner authorization (2026-12-01): use `2f21a53d92ca283c42e322f2fc661c67a986e855` on `feature/oem100-ram-dma32` despite unresolved exact binary provenance. M1 and scoped DMA implementation/offline tests authorized; no live tests or installation.
-
-**OWNER BASELINE RECOVERED:** oem100.inf / 0.2026.930.54 with 2 GiB RAM
-works according to the owner's practical confirmation. Preserve that exact
-binary and configuration. The owner has approved the bounded RAM/DMA scope; do not broaden it. Source-to-binary
-identity remains unresolved; the previous September pin predates oem100.
-See the development contract and recovery ledger.
+**Reference:** oem100.inf / 0.2026.930.54 with 2 GiB RAM works according to the
+owner's practical confirmation. Preserve that exact binary and configuration.
 
 Develop the functionally verified September x64 prototype into a safe,
 maintainable driver while preserving its working oscilloscope behavior.
@@ -50,28 +45,14 @@ Do not describe certification as already achieved.
 Keep this section limited to the latest verified state. Replace obsolete values instead of appending history.
 
 - Real hardware: LeCroy WR6k PCI device, VEN_1570 / DEV_0005.
-- XStream on x64 has demonstrated real waveform acquisition and normal oscilloscope operation for the already-tested acquisition controls.
-- Last established real-PCI safe ABI baseline: 9/9 PASS.
-- Last established hardware regression milestone: 11/11 PASS.
-- Owner-confirmed functional package: oem100.inf, 0.2026.930.54, with
-  2 GiB installed RAM. Historical package hashes verified; independent
-  postboot installed hash not yet supplied. See `docs/status.md`.
-- A hardened native source implementation of legacy `SetOneRegister` IOCTL `0x0022303C` is present in the merged development revision. Debug and Release x64 builds are verified; loading and hardware behavior are not.
+- XStream works on x64 with 8 GiB RAM: real-time acquisition up to 12 M samples on four channels, roll mode, and sleep (S3).
+- DMA uses a driver-owned 16 MiB pool. The board never gets the address of user memory.
+- Last hardware batch: 11/11 PASS. Last native XStream suite: 21 PASS, 0 FAIL, 1 SKIP.
+- Legacy `SetOneRegister` IOCTL `0x0022303C` is implemented, but no register was written with it on hardware. Registers that only the driver may program are refused.
 - The original 43-entry legacy register list and the query/set record ABI are understood well enough for the current native implementation.
-- Batch 37 reported 22,627 successful DMA transactions but failed functional
-  qualification: unavailable channel settings, suspect waveform, repeated
-  relay switching on every acquisition. Further live work is stopped.
-- Preserve source pin `27fcb8c50ed7fb6a8dedc82800ffe382da17f689`;
-  it predates the oem100 CFDC2400 changes. Candidate source is
-  `2f21a53d92ca283c42e322f2fc661c67a986e855`; provenance remains open. Active source branch:
-  `feature/oem100-ram-dma32`. Failed recovery branch is evidence only.
-  No live tests without specific owner approval. The bounded RAM/DMA implementation is authorized.
-- Suspend/resume is a separate unresolved workstream: live PCI Command
-  and BAR assignments were lost despite reported D0. Confirm decode and
-  resource correspondence before MMIO after resume.
 - Dallas WRITE `0x00223088` and serial FPGA/GPIO writer `0xCFDC2130` remain deliberately absent from the native driver.
 
-Detailed and rapidly changing test status belongs in `docs/status.md`, not in this file.
+The installed package, its way back and all test details belong in `docs/status.md`, not in this file.
 
 ## 4. Durable technical invariants
 
@@ -83,7 +64,8 @@ Only cross-cutting facts that future work must know belong here.
   - setter request DWORD `+0x101` contains the zero-based register-list index;
   - setter DWORD `+0x106` contains the requested value.
 - Native register access must resolve only known BAR/offset mappings and validate lengths, indices, and ranges before touching hardware.
-- Neither original x86 timeout cleanup nor physical acquisition completion currently proves WR6k DMA bus-idle. Draft x64 quarantine of indeterminate transfers deliberately retains pinned pages until restart and is not a production-grade abort/recovery solution. See `docs/dma-lifetime-and-timeout.md`.
+- Neither the original x86 timeout cleanup nor a completion interrupt proves that WR6k DMA is idle. A transfer with an unclear end stays quarantined, and its pool memory is not used again until restart. See `docs/oem100-ram-dma-compatibility.md`.
+- Any logged-on user can open the device. No request may let a client write the DMA, interrupt, license-wire or FPGA registers directly.
 - The original x86 driver's unchecked behaviors are evidence, not implementation requirements. The x64 replacement should harden them.
 - Private/vendor binaries may be analyzed locally but must never be committed.
 
@@ -105,11 +87,9 @@ These constraints remain until explicitly superseded by better evidence and an o
 This section contains only work that is currently relevant across workstreams.
 
 Current project-wide decision:
-- Prioritize safe PnP/remove/power and outstanding-I/O lifetime handling, including DMA, IRQ, DPC and timer quiescence, before expanding native hardware-write features. See `docs/legacy-x86-x64-gap-audit.md` for evidence and implementation order.
-- Owner has recovered real operation with oem100 and 2 GiB RAM. Keep the
-  working reference unchanged. Use the owner-accepted source pin and implement only the scoped memory-addressing correction.
-  No broad recovery integration or live tests without fresh owner approval.
-  The bounded RAM/DMA implementation and offline builds are authorized. Defer unrelated work.
+- `main` is the only development line and contains the pool driver. Old `codex/*`, `recovery/*` and `analysis/*` branches are evidence only. Do not merge them as a whole.
+- Qualify PnP, remove, power and outstanding-I/O handling before expanding native hardware-write features. Open work: `docs/TODO.md`.
+- Installing a driver, sleep tests and other live tests need owner approval.
 
 Deliberately deferred:
 - Dallas WRITE support until disposable/recoverable hardware is available.
@@ -218,6 +198,8 @@ Repository structure should be improved for software/documentation clarity, not 
 
 These are reference material, not mandatory startup reading.
 
+- `docs/oem100-ram-dma-compatibility.md`
+  - DMA design, buffer pool, sleep support, packages, hashes and hardware evidence.
 - `docs/original-register-list-and-write-abi.md`
   - Canonical reference for the original 43-register list and legacy query/set record ABI.
 - `docs/ioctl-map.md`
