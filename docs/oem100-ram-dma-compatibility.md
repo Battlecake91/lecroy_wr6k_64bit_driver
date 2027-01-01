@@ -868,3 +868,849 @@ timebase change. Stop at first new failure and preserve the original
 capture locally; share only the relevant diagnostic/status lines.
 No further retries or rebind after uncertain DMA. No installation or
 hardware reproduction performed for this package publication.
+
+
+### M5 failure stage recovered from the XStream hardware log (2026-12-30)
+
+Read-only analysis on the scope. No driver, package, device or XStream action.
+On-disk identity rechecked: oem115.inf / 0.2026.1201.1, installed SYS SHA-256
+048B76AD012E0E9F4F4410B7FB76BA0ABE5FC618015767210FEA09078D5DA1A6 (candidate 1,
+fff6801), device started, 8 GiB installed, oem100 SYS still in the Driver Store.
+
+**Evidence.** `HWError.mauiLog` holds fixed 532-byte records from offset 32
+(FILETIME at +12, message at +128, detail at +268). Every one of the 158
+`DMADataTransfer FAILED` records between 23:55:32.885 and 23:55:36.536 names
+`IOCTL_ALADDINDRV_MAM_READOUT_DMA_FULL`, size 0x32e000 and `Last Error : 5aa`.
+Win32 0x5AA is ERROR_NO_SYSTEM_RESOURCES, the translation of
+STATUS_INSUFFICIENT_RESOURCES. The system log pairs them as 79 failed calls.
+
+**Conclusion (static plus real log).** On the CFDC2138 path only the pre-GO
+mapping stage produces that status: required map registers above
+`NumberOfMapRegisters` (DmaSyncStage.c:427 at 5b8280c), a small nonpaged stage
+allocation (:446), or `AllocateAdapterChannelEx` with DMA_SYNCHRONOUS_CALLBACK, which
+returns it when map registers are not immediately available. The failure
+is therefore a HAL mapping-resource limit, not a timeout, a missing IRQ or a
+board fault. The handler leaves before the first MAM register write.
+
+**Quarantine did not cause the first failure.** Quarantine rejects every IOCTL
+until the image is reloaded. XStream restarted at 23:57:53 and read the JTAG
+chain (23:57:58) and EEPROM (until 23:58:06) successfully. The 79 failures are
+about 11 ms apart in the first series, which also excludes five-second waits.
+The System event log excludes a reboot between the sessions: Windows started at
+23:52:40 on 2026-12-01 and ran until the normal shutdown at 02:17:10. It records
+no bug check, so ending the failed XStream process did not crash the system.
+
+**Measured limit (13:11, owner approved).** One `pnputil /restart-device` of the idle
+card with candidate 1, XStream closed, under a DebugView kernel capture:
+
+    [LecS65x64] DMA32: v3 adapter capacity=512 table bytes=208896
+
+The HAL grants 512 map registers, which is 2 MiB of page-aligned data. The failing
+request spans 814 pages, or 815 if the buffer is not page-aligned. It therefore
+fails the capacity check at DmaSyncStage.c:426 every time. The required count is
+calculated from the request size, not logged. The device was started and healthy
+afterwards. Candidate 2 is no longer needed for this question. The capacity with
+2 GiB was not measured.
+
+**Second, separate failure class.** Two bursts of 11 `AAC read-write operation
+error / Last Error : 1` records follow at 23:55:47 and 23:58:18. Win32 1 is
+the translation of STATUS_INVALID_DEVICE_REQUEST, which the CFDC2110 admission
+gate returns. For 2026-11-29 the kernel trace documents six rejected 128-byte
+family-2 opcode-0x03 requests at 12:52:21 UTC; this log shows exactly six such
+records at 13:52:21 local time. Candidates 1 and 2 and the accepted pin do not
+admit that opcode at all. The December bursts have the same code but a different
+count, so the rejected request is not identified. After 23:58:19 every
+interrupt-register read failed until the log filled at 01:35. That cause is open.
+Candidate 2 does not change the gate, so this class can recur in its capture.
+
+**Consequence for the correction.** Retries, longer waits and a PFN fallback
+cannot fix a map-register limit. One MAM command needs its complete extent
+mapped at once, so splitting the mapping is not equivalent. The proposed option
+is a driver-owned pool of adapter common buffers, allocated at START, described
+by the existing SG table and copied to the caller after qualified completion.
+
+Microsoft limits each common buffer to `NumberOfMapRegisters` pages and states
+that it may use map registers if the system requires them. One 3.3 MB buffer is
+therefore not allowed. The pool must consist of several smaller buffers. Whether
+their sum also counts against the 512 registers is not documented and must be
+measured at START before any DMA uses the pool. If it does, this option fails and
+a different one is needed. This changes the DMA architecture and needs an explicit
+owner decision. (Decided and measured the same day, see the buffer pool section below.)
+
+### Process exit after quarantine: Windows bug check contract (2026-12-30)
+
+`LecDmaRetainRuntime` sets `DmaUnsafeToFree`; `LecFreeTransfer` then keeps the
+MDL chain locked beyond CLOSE. Those pages belong to the calling process
+(`MmProbeAndLockPages` on the user buffer). Windows requires a driver to unlock
+them before the process terminates and otherwise raises
+PROCESS_HAS_LOCKED_PAGES (0x76). A quarantined transfer therefore turns closing
+XStream, or shutting Windows down, into an expected system crash. The analysis
+and Batch 33 branches retain user pages the same way.
+
+Evidence level: source plus documented Windows contract. Not reproduced. No
+MEMORY.DMP, minidump or bug-check event exists on the scope (System log since
+2026-09-25, read with administrator rights). Quarantine must
+still not release the pages. The clean resolution is the same driver-owned DMA
+memory: it can be retained indefinitely without process-owned locked pages.
+Until then, preserve evidence before closing XStream after any DMA timeout.
+
+### Driver-owned buffer pool: measured, implemented, tested (2026-12-30)
+
+The owner approved implementation, installation and testing on the scope. The work
+is on the branch `feature/common-buffer-pool-20261230`, based on 5b8280c, and
+is not published.
+
+**Measurement.** Package 0.2026.1230.1 (`011f920`) only allocated the pool at START
+and did not use it. Windows granted 256 of 256 buffers of 64 KiB, 16 MiB in total,
+at bus addresses 0xD803C000 to 0xD906D000, in 27.8 ms. The 512 map registers limit
+a single buffer, not the sum. This holds for this 8 GiB system.
+
+**Implementation (`7cdfff8`).** `DmaPool.c` owns the buffers from START to REMOVE.
+CFDC2124 registers a transfer against the pool, the launch copies the caller's data
+in before GO, and the result is copied back only after a qualified completion. The
+board never receives the address of a user page. If a completion is uncertain, the
+driver keeps the pool and closes admission. It no longer keeps user pages locked, so
+the bug check 0x76 path described above does not exist in this version. A request
+larger than the pool is refused before GO. This affects only MTT transfers above
+16 MiB, which have not been observed.
+
+**Package 0.2026.1230.2**, test-signed, installed as oem117.inf at 13:27:
+
+    SYS CCD0C316654737D12A562E64F11DD87308DF62B573C1B33E181E04A38EC71EF9
+    INF 0F817B915B616E83687CAB740F0777E2AF6456D79A47E1C5CEE8CF2302F303F6
+    CAT 277355CC0DCA60CE1A44237130BBB61B58966612B9EAEB0161DFC9E4F2BAAAA7
+
+Rollback: `pnputil /delete-driver oem117.inf /uninstall`, then the same for
+oem116.inf. The device then uses candidate 1 (oem115.inf). oem100 also remains in
+the Driver Store.
+
+**Results on the scope, 8 GiB, XStream 8.5.1.1:**
+
+| Check | Result |
+| --- | --- |
+| Offline: pool, runtime, layout, completion, races, mapping, integration | 22/22, 17/17, 17/17, 5000/5000 and 2/2, 94/94, 4/4 PASS |
+| Safe hardware batch | 11/11 PASS |
+| Sweep of memory depth and timebase, 10 us/div to 2.5 ms/div, up to 12,000,078 samples | 24/24 acquisitions PASS, each with new data and no value outside 30 mV |
+| MAM transfers traced in the sweep | 96, all status 0. 12 of 3,334,144 bytes, 6 of 4,167,680, 6 of 8,000,512, 6 of 8,001,536 |
+| Native XStream suite with 5 M samples, four channels and live mode | 14 PASS, 0 FAIL, 3 SKIP |
+| Native suite after the roll test, same XStream process | FAIL as expected, stopped after three failed checks |
+| Native suite after an XStream restart, 12 M samples and live mode | 13 PASS, 0 FAIL, 3 SKIP |
+
+The inputs were open. The data therefore shows fresh low-noise baselines, not the
+shape of a known signal. Not tested: a known input signal, cold boot with this
+package, Driver Verifier, long runs, DMA timeout on hardware, MTT, and 2 GiB.
+
+### Roll mode: the communication failure identified (2026-12-30)
+
+At 50 ms/div XStream uses real-time sampling and no request fails. At 1 s/div it
+switches to roll mode and the driver rejects two CFDC2110 requests with
+STATUS_INVALID_DEVICE_REQUEST, which XStream logs as `Last Error : 1`:
+
+| Request | Original handler | Meaning | Count in one roll test |
+| --- | --- | --- | --- |
+| family 0 opcode 0x91 | 0x15F7C | write a 16-bit value to RMIDIV (selector 0, BAR1+0x0E4) or ACQDIV (selector 1, BAR1+0x0EC) | 10, selector 0, value 3 |
+| family 1 opcode 0xA0 | 0x15B64 | read RMICUM (selector 0, BAR1+0x0E8) or ACQCUM (selector 1, BAR1+0x0F0) | 1, selector 0 |
+
+XStream then reports "Unable to Arm the Board" and "Communication Failure". All
+later acquisitions fail, also at fast timebases, until XStream restarts. The same
+happened at the first start, because the saved setup was 1000 s/div. The driver and
+the card stay healthy.
+
+The gate lacks both opcodes in 2f21a53, fff6801, 5b8280c and `main`, so this is not
+caused by the pool. It explains the December symptom. That the December log was
+caused by the same two packets is likely but not proven, since they were not
+recorded. The family-2 opcode-0x03 rejections of 2026-11-29 are a separate item.
+Both opcodes were implemented the same day, see the next section. Roll mode works
+since 0.2026.1230.4.
+
+### Roll mode: both commands implemented, sample readout still gated (2026-12-30)
+
+Commit `2ae5773` implements the two rejected CFDC2110 commands after the original
+handlers. Package 0.2026.1230.3 is installed as oem118.inf since 17:02:
+
+    SYS 3B212EC3F1C2C8F17537B6811D86E11722EE3E3ABC4AAAC36EFE99A6EAAA736B
+    INF CC97245F8B842EFF5DF9F84E73B6597EBDDD2652427FFB7272162EFB8535C3AF
+    CAT 1708407B60B52DCBEBB6DA852ACE02AFC465189FEAD929CE093670F6407A7898
+
+Rollback: `pnputil /delete-driver oem118.inf /uninstall`. The device then uses
+0.2026.1230.2 (oem117.inf).
+
+| Check | Result |
+| --- | --- |
+| New host test on the extracted driver code | 18/18 PASS |
+| 798 distinct recorded CFDC2110 packets against the structural gate | only the two roll commands change from rejected to accepted |
+| All earlier offline suites, release build | PASS, no warnings |
+| Safe hardware batch | 11/11 PASS |
+| Native XStream suite, 5 M samples, four channels, live mode | 14 PASS, 0 FAIL, 3 SKIP |
+| Roll mode at 1 s/div | both commands succeed, but **FAIL**: no roll trace, then "Communication Failure" until XStream restarts |
+
+RMICUM works: 313 reads, 4 to 1252 in steps of 4, one per roll interrupt (INTST
+0x10, pending bit 0x0800), about every 38 ms.
+
+**Next missing step.** After the second interrupt XStream reads the samples with
+`0xCFDD219F` (METHOD_NEITHER). The driver returns STATUS_NOT_SUPPORTED by design.
+XStream issued 11 such calls and then stopped acquiring. They are the first real
+requests of this kind on record:
+
+| Input (11 bytes) | Output length | Calls |
+| --- | --- | --- |
+| `01 01 02 C0000000 01000000` | 196 | 7 |
+| `01 01 02 C0000000 02000000` | 388 | 4 |
+
+They match the decoded layout: 1 channel, MAMSEQ channel 2, 192 bytes per launch
+unit, 1 or 2 units. The data size equals the output length minus the 4-byte result.
+The caller is a 32-bit process, and both pointers are below 4 GiB.
+
+The driver-owned pool removes the main reason for the gate, because the board would
+not receive caller pages. What remains is to capture the input safely, probe the
+whole output buffer, and use the existing MAM launch with only MAMSEQ refreshed.
+The owner approved implementing it the same day, see the next section.
+
+### Roll mode working: sample readout implemented (2026-12-30)
+
+Commit `54dbae0` implements `0xCFDD219F` for the observed one-channel form. Package
+0.2026.1230.4 is installed as oem119.inf since 17:26:
+
+    SYS BD810D2BD1388C4D624DA3B2A16EF359E1B35CF6A3838BD752303C4936C9694D
+    INF 0261AB318C91229EF6FE9ABD6D9BDCE62149675F000288F51B48D417F09B49B7
+    CAT 9DB2F29E97F76AF9BB2F6145DB20FADB9E24F3951F3D54CE8898F53E8A3E4AE8
+
+Rollback: `pnputil /delete-driver oem119.inf /uninstall`. The device then uses
+0.2026.1230.3 (oem118.inf).
+
+**Implementation.** The register sequence of CFDC2138 moved unchanged into one shared
+function. `0xCFDD219F` uses it without the MAMDAT and MAMPGO channel setup, as the
+original does (`0x13DC6`, `0x12D6A`, `0x17CDC`): it refreshes MAMSEQ and writes the
+launch units of the request to MAMRGO. The board only receives addresses of the
+driver-owned pool.
+
+Three deliberate differences from the original: the request is copied once before it
+is checked, both user pointers are probed and guarded, and a failed transfer reports
+no samples. The original reports the full size even after a failure.
+
+| Check | Result |
+| --- | --- |
+| New host test on the extracted driver code, both acquisition requests | 32/32 PASS |
+| All earlier offline suites, release build | PASS, no warnings |
+| Safe hardware batch, before and after the roll tests | 11/11 PASS each |
+| Roll mode at 1 s/div | 10 of 10 looks had new data, then fast acquisition works in the same XStream process |
+| 0.25, 0.5 and 5 s/div, four channels | C2, C3 and C4 had new data in 5 of 5 looks |
+| 100 and 1000 s/div, C1 | new data in 5 of 5 and 9 of 9 looks |
+| Full native suite: 12 M samples, four channels, live mode, roll mode | 17 PASS, 0 FAIL, 3 SKIP (no known input signal) |
+| Driver requests in the three recorded runs | 29247, none failed; 4812 of them `0xCFDD219F`, all with the full length |
+
+Requested unit sizes were 64, 192, 384 and 448 bytes with 1 to 4 units per call.
+
+Two observations that are not driver failures:
+
+- In the four-channel run C1 hardly changed, because its saved offset of -0.7 V at
+  50 mV/div puts the open input outside the ADC range. With offset 0 it updates.
+- The first switch to 1000 s/div showed no new data for 5.6 s. XStream issued 1079
+  ordinary CFDC2138 transfers in that time, all successful, which looks like an
+  internal calibration. Two repeats of the same switch updated within 0.9 s.
+
+Not tested: a known input signal, so the time and voltage accuracy of the roll trace
+is not verified. Also untested are long roll runs, a DMA timeout on hardware, and
+multi-channel `0xCFDD219F` requests, which XStream did not send and the driver rejects.
+
+### Device access restricted, raw register write refused (2026-12-30)
+
+Commits `fbb3469` and `354a847` fix review findings R3 and R7. Package 0.2026.1230.6 is
+installed as oem121.inf since 19:19:
+
+    SYS 618B12BAE4AE20B1F3CD685A62735F74C94EC05B3CA9EA18666EED106DE724E3
+    INF 52E425D8DEFE43F5A389E285A4F82DD5FC405A35B4F22FA1098EFE718DE807AD
+    CAT A1410430996332EABDC875F9D42B9E62650B1D6B1CC4032619622E34CA122C03
+
+Rollback: `pnputil /delete-driver oem121.inf /uninstall`. The device then uses
+0.2026.1230.5 (oem120.inf, access list without the integrity label), after that
+0.2026.1230.4 (oem119.inf). Whether a rollback to 0.2026.1230.4 also removes the
+access list from the device was not tested. XStream works with it either way.
+
+| Who opens the device | 0.2026.1230.4 | 0.2026.1230.6 |
+| --- | --- | --- |
+| Service account (LOCAL SERVICE) | opens it, commands run | cannot open it |
+| Logged-on user or administrator, read and write | commands run | commands run |
+| The same, read-only or no access requested | commands run | opens it, every command is refused |
+| The same at low integrity (sandboxed process) | not tested | no write access, every command is refused |
+| `0xCFDC21C4` raw register write | reaches the register code | refused for everyone |
+
+The table holds for the interface path, a name below it, and the device name. The
+check is `tests/hardware/test-device-access.ps1`. It uses an unaligned offset, so no
+register was written on either version.
+
+- XStream does not need `0xCFDC21C4`. It is absent from all recordings of 2026-12-30
+  and from those of the original driver. In September XStream used it to write 4, 2
+  and 1 to START, but only while the driver rejected `0x00222400`.
+- Windows labels device objects as low integrity, and PnP ignored a label stored for
+  the device. In 0.2026.1230.5 a low-integrity thread could therefore still open the
+  device for writing. The driver now sets the label itself at START_DEVICE.
+
+| Check | Result |
+| --- | --- |
+| Offline access policy test | 10/10 PASS |
+| All earlier offline suites, release build | PASS, no warnings |
+| Safe hardware batch | 11/11 PASS |
+| Native XStream suite with 12 M samples, four channels, live and roll mode | 17 PASS, 0 FAIL, 3 SKIP |
+| Recorded XStream requests on 0.2026.1230.6 | 17030, none refused |
+
+**Remaining exposure.** Any normal program of the logged-on user can still send the
+commands that XStream uses, and read registers. XStream runs with the same rights, so
+the driver cannot tell them apart by account. Not tested: a second interactive user
+and a remote desktop session.
+
+### PC restart with the installed package (2026-12-30)
+
+The PC was restarted at 19:26 with 0.2026.1230.6 installed, 7.88 GiB of memory visible
+to Windows. The driver loaded during boot and the card started without a problem code.
+The system log since the restart holds no error from the driver, and no crash dump
+was written.
+
+| Check after the restart | Result |
+| --- | --- |
+| Installed SYS equals the package | PASS |
+| Access test for three accounts and low integrity | identical to the run before the restart |
+| Safe hardware batch | 11/11 PASS |
+| Native XStream suite with 12 M samples, four channels, live and roll mode | 17 PASS, 0 FAIL, 3 SKIP |
+| Recorded XStream requests | 20409, none failed |
+
+This was a restart, not a start after the scope had been switched off.
+
+### Known input signal (2026-12-30)
+
+Package 0.2026.1230.6. The scope's own calibration output (square wave, 0.7 V) was
+connected to C1 with a 10:1 probe. Every rising edge of a record was located and
+compared with an even grid. The record rates were chosen so that a lost, repeated or
+swapped 64 KiB block shifts the edges by a fraction of a period.
+
+| Record | Edges found / expected | Largest deviation from the grid |
+| --- | --- | --- |
+| 12 M samples, 50 MS/s, 1 kHz, three records | 239 / 240.0 each | 1.9 samples |
+| 12 M samples, 50 MS/s, 1 kHz, noise filter off, one record | 239 / 240.0 | 11.9 samples (0.024 % of a period) |
+| 12 M samples, 2.5 GS/s, 100 kHz, three records | 479 to 480 / 480.0 | 2.5 samples |
+| Roll 0.2 s/div, 250 Hz | 624 / 625.0 | 1.1 samples |
+| Roll 0.5 s/div, 250 Hz | 1249 / 1250.0 | 0.8 samples |
+| Roll 1 s/div, 250 Hz | 2499 / 2500.0 | 0.8 samples |
+
+One edge fewer than expected is normal, depending on where the record starts. The
+measured frequency was 999.99 Hz. The signal comes from the same instrument, so this
+does not prove the absolute accuracy of the timebase.
+
+**Voltage, first attempt: not passed.** The native suite with `/vpp:0.7 /hz:1000` gave 18 PASS, 1 FAIL,
+1 SKIP. The failure is the C1 amplitude, 0.33 V instead of 0.7 V.
+
+- The level changed by itself. Repeated records with unchanged settings gave settled
+  steps from 0.16 V to 0.66 V, and an edge shape that changed from overshoot to a slow
+  rise. The best records span 0.685 V.
+- During 11 seconds of this drift the driver received the same 20 requests each second,
+  with no new payload. Switching coupling, range or bandwidth did not trigger a change.
+- This points to the analog side, most likely the probe contact. A fault in the C1 input
+  stage is not excluded.
+
+**Voltage, after the probe was attached again: passed.** From the fourth record on the
+level stayed at 0.690 V with a spread below 0.002 V, and the edge shape was clean. The
+first three records still showed 0.658 V. Settled step, calibration output at 0.7 V:
+
+| Range | Offset | Step |
+| --- | --- | --- |
+| 0.1 V/div | -0.35 V | 0.683 V |
+| 0.2 V/div | -0.7 / -0.35 / 0 V | 0.680 / 0.690 / 0.679 V |
+| 0.5 V/div | -0.35 V | 0.690 V |
+| 1 V/div | -0.35 V | 0.684 V |
+
+At 0.2 V/div the output settings 0.2, 0.5 and 1 V measured 0.203, 0.491 and 0.972 V.
+Settings that cut off the signal at the edge of the screen are left out. The output and
+the probe were not checked with a second instrument, so the remaining 1 to 3 % cannot be
+assigned to the scope, the probe or the output.
+
+The roll records need the C1 setting "Enhanced resolution" at None. The scope was set to
++3 bits. This XStream noise filter reduces a 250 Hz signal to half its height at
+0.5 s/div and to almost nothing at 1 s/div. That is not a driver fault.
+
+All 12937 recorded requests of the suite run succeeded.
+
+### Repeated suite and a pause of the live view (2026-12-30)
+
+Package 0.2026.1230.6, calibration signal on C1. The full native suite ran 16 times in
+about nine minutes: 15 runs with 21 PASS, 0 FAIL, 1 SKIP, and one run with one FAIL. All
+242789 recorded requests succeeded. The amplitude stayed between 0.684 V and 0.687 V,
+and no deep or roll record had a gap.
+
+The one FAIL, and an identical one in an earlier run, was "Live acquisition keeps
+updating". The display kept an old record for about four seconds. The driver is not the
+cause:
+
+- In the 15 good runs XStream reads blocks of 334848 bytes during this check. In the
+  failed runs it reads several hundred blocks of 5120 and 8192 bytes from all six
+  converter ids instead. It does the same after a change of the vertical range.
+  This is XStream's own calibration.
+- Both calibrations started about 130 seconds after XStream was started. No other extra
+  one occurred in the nine minutes.
+- Prediction test: XStream was restarted and the live view watched in that window. The
+  display paused for 8 of 26 looks and then went on by itself.
+
+The live check now reports such a pause and fails only if the updates do not resume.
+Whether the original driver shows the same pause was not compared.
+
+### Stale completion before GO and bounded waits (2026-12-30)
+
+Commit `012e0a9` fixes review findings R4 and R9. Package 0.2026.1230.7 is installed as
+oem122.inf since 21:42:
+
+    SYS 019BD3B13A922289068C7228271C36928FA38D9A97B0C434BE3108DA04852C16
+    INF 54919AF504EE6A0B13BCCBE9E4975155E3EB60F356B7E80B406480AE9239B07C
+    CAT 7FABE0EA739DE10195A7D7290341710A999B65ED9CA82C95A240C1E323D8B745
+
+Rollback: `pnputil /delete-driver oem122.inf /uninstall`. The device then uses
+0.2026.1230.6 (oem121.inf).
+
+**R4.** One INTST read with XStream closed returned `0x00000020`. The completion bit is
+clear at idle, so the fault is a rare case and not a permanent state. The driver now reads
+INTST once before it arms a transfer. If bit 0 is set, it acknowledges it with the two
+writes that the ISR uses for this source, `IIMCL = 0` and `INTST = 1`. If the bit stays
+set, the request fails with STATUS_DEVICE_BUSY before GO and without quarantine. An
+interrupt between arming and GO still leads to quarantine as before.
+
+**R9.** `0x00222C00` and the family-2 timer are limited to 214748 ms, the longest wait
+that the 32-bit multiplication of the original allows. Both waits also end when STOP,
+REMOVE or a power-down closes admission. XStream uses 1, 10 and 100 ms for the timer and
+never sent `0x00222C00` in the recordings of 2026-12-30.
+
+| Check | Result |
+| --- | --- |
+| Offline: transfer runtime with a stale, a stuck and a missing completion bit | 25/25 PASS |
+| Offline: launch order of CFDC2138, CFDD219F and MTT | 35/35 PASS |
+| Offline: wait times, new `tests/dry/test-legacy-wait.ps1` | 14/14 PASS |
+| All other offline suites, release build | PASS, no warnings |
+| Access test for three accounts and low integrity | identical to 0.2026.1230.6 |
+| Safe hardware batch | 11/11 PASS |
+| `0x00222C00` on the scope, short delays | 0, 1, 20, 250, 1000 ms took 24, 9, 30, 250, 1007 ms |
+| `0x00222C00` on the scope, request of 1202501000 ms (13.9 days) | returned after 214.8 s |
+| Native XStream suite | 21 PASS, 0 FAIL, 1 SKIP |
+| Recorded XStream requests | 16659, none failed |
+
+Not tested on the scope: a stale completion bit, because it must not be forced, and a
+STOP or REMOVE during a wait.
+
+### Interrupt mask on stop and transfer ownership (2026-12-30)
+
+Commit `b183332` fixes review findings R8, R10 and R11. Package 0.2026.1230.8 is
+installed as oem123.inf since 22:14. It was built from a commit with the same tree and
+an earlier message:
+
+    SYS 5E463277FBF5A9E50B64D6A398F536D07D993BF0986C5A35222228ABD7AB7DB5
+    INF 4DBF6877DD7003F19587A6892C1CB381FE048CF6E6E1C92C6D997CD7035C032E
+    CAT 9D0CF05B1F4444F21E946AA4835F576E7BFF92DA8D991E25C45D73B8FF0BB029
+
+Rollback: `pnputil /delete-driver oem123.inf /uninstall`. The device then uses
+0.2026.1230.7 (oem122.inf).
+
+**R8.** STOP and REMOVE write `INTEN = 0` under the interrupt lock and read INTST once to
+push the write to the board. Then the handler is disconnected. The original writes the
+same value on removal. A board that is gone or powered down is not touched. This masks
+interrupts only and does not stop DMA.
+
+INTEN cannot be read back: BAR0 + 0x84 returns the interrupt status. A read of 0x84
+before or after a device restart therefore proves nothing about the mask. The evidence
+is the driver's own record: after an XStream session it held `0x0E`.
+
+**R10.** A transfer is released when the handle that registered it is closed. The
+original releases all transfers of the process on every close; this driver keeps the
+transfers of the other handles. Tokens are still valid for the whole process.
+
+CFDC2124 now checks the buffer and releases the pages again. Each MAM or MTT request locks
+them for its own duration. A buffer that the client frees in between fails that request
+before GO. No caller page stays locked between requests, whatever happens to the
+handles.
+
+**R11.** The record is complete before it enters the list, and nothing reads it after the
+mutex is released.
+
+| Check | Result |
+| --- | --- |
+| Offline: ownership, page locking and interrupt mask, new `tests/dry/test-transfer-ownership.ps1` | 25/25 PASS |
+| Offline: acquisition requests with page locking | 38/38 PASS |
+| All other offline suites, release build | PASS, no warnings |
+| Scope, 0.2026.1230.7: close one of two handles | FAIL, the other handle's transfer was gone |
+| Scope, 0.2026.1230.8: the same, new `tests/hardware/test-transfer-ownership.ps1` | PASS |
+| Scope: owner exits with 8 registered buffers while a duplicate handle stays open | PASS, Windows kept running, 8 transfers released on the last close |
+| Scope: device restart after an XStream session | INTEN `0x0E` cleared, card OK |
+| Access test for three accounts and low integrity | identical to 0.2026.1230.7 |
+| Safe hardware batch, before and after XStream | 11/11 PASS |
+| Native XStream suite | 21 PASS, 0 FAIL, 1 SKIP |
+| Recorded XStream requests | 22276, none failed |
+
+Not tested: a power-down (see the section on shutdown below). An MTT request with the new page locking was only tested offline.
+
+### Completion together with a board error (2026-12-30)
+
+Commit `7e5271e` fixes review finding R5. The owner chose the behaviour of the original.
+Package 0.2026.1230.9 is installed as oem124.inf since 22:58:
+
+    SYS 31AD960A58998A8AFDD418653F02D60B0AD8481BDA34A3D9B11A5B4327AEB4BC
+    INF 72D9B20ADB5643986383220096E81C3C1CEB880C0C92166299CC4BBC339138CA
+    CAT 1FDC3151BF340FDF3641C60348CE8E53BF2F45E889F681C8800B2FC44EDA5A30
+
+Rollback: `pnputil /delete-driver oem124.inf /uninstall`. The device then uses
+0.2026.1230.8 (oem123.inf).
+
+One interrupt can carry the completion bit and an ERRS event. The driver treated that
+transfer as unknown: the request timed out after 5 s and all further DMA was refused until
+a driver reload. The same error one interrupt earlier or later had no such effect. The
+original DPC `0x11390` evaluates its sources independently.
+
+The completion now counts. The client gets the data and learns of the error through
+CFDC218C and CFDC2194, as before. The data of such a transfer may be wrong, as with the
+original. The driver writes one trace line for this case.
+
+Unchanged: a completion before GO, a transfer without completion, and a board that reads
+as all ones still end in quarantine.
+
+| Check | Result |
+| --- | --- |
+| Offline: real ISR and DPC with a register model, new `tests/dry/test-interrupt-service.ps1` | 16/16 PASS |
+| The same test against `b183332` | shows the defect |
+| All other offline suites, release build | PASS, no warnings |
+| Safe hardware batch, before and after XStream | 11/11 PASS |
+| Transfer ownership and access test on the scope | PASS, identical to 0.2026.1230.8 |
+| Native XStream suite | 21 PASS, 0 FAIL, 1 SKIP |
+| Recorded XStream requests | 21956, none failed |
+| Driver messages during the suite, filter checked with a known message | no completion with a board error, no quarantine |
+
+Not tested on the scope: the error case itself, because it must not be forced.
+
+### Shutdown, stack checks and the installation script (2026-12-30)
+
+Package 0.2026.1230.10 from commit `c151d4b` is installed as oem125.inf since 23:39:
+
+    SYS 8B325584AF4C5E5A58598A0BFE107D2538F73C0494C4227EE70A37857FF5A726
+    INF 311BB7F9345FFA10F841A747C950C618DFE0BA96F72561648D3FBBF5472AA251
+    CAT 59C229F233E382F981B919737F816C54510B876FB2551922C4D84592D08951CE
+
+Rollback: `pnputil /delete-driver oem125.inf /uninstall`. The device then uses
+0.2026.1230.9 (oem124.inf).
+
+**Shutdown.** The original writes INTEN = 0 when the device powers down (`0x1B096`,
+`0x138D4`). The x64 driver only reacted to a device power IRP. It never requests one, so
+its power-down branch was never reached. It now also handles the system state
+`PowerSystemShutdown`: it closes admission, drains the requests, masks the board and
+forwards the IRP. XStream leaves INTEN at `0x0E` when it exits.
+
+Sleep is unchanged and not handled in this version (review finding R17). For the next one
+see [sleep support](#sleep-support-and-first-sleep-test-2026-12-31).
+
+**Stack checks (R14).** `BufferSecurityCheck` is on. The entry point already initialized
+the cookie for wdmsec.lib.
+
+**Installation script (R13).** `scripts/build-test-install.ps1` no longer deletes the
+bound package.
+
+| Check | Result |
+| --- | --- |
+| Offline: real power handler, new `tests/dry/test-power.ps1` | 14/14 PASS |
+| Offline: script functions with a pnputil replacement, new `tests/dry/test-install-script.ps1` | 9/9 PASS |
+| The first script check against the old script | shows the defect |
+| All other offline suites, release build | PASS, no warnings |
+| Functions with a stack cookie in the binary | 6, before 2 |
+| Safe hardware batch, before and after XStream | 11/11 PASS |
+| Transfer ownership and access test on the scope | PASS, identical to 0.2026.1230.9 |
+| Native XStream suite | 21 PASS, 0 FAIL, 1 SKIP |
+| Recorded XStream requests | 22385, none failed |
+| PC restart after an XStream session, 23:48 | clean shutdown, no bug check, driver loaded at boot |
+| After the PC restart: hardware batch before and after XStream | 11/11 PASS |
+| After the PC restart: native XStream suite | 21 PASS, 0 FAIL, 1 SKIP |
+| After the PC restart: recorded XStream requests | 26010, none failed |
+
+The register write during a real shutdown cannot be observed: no log survives that
+phase, and INTEN does not read back.
+
+### Limits of the request recordings (2026-12-31)
+
+The recordings behind "Recorded XStream requests" in this document are not complete. The
+driver keeps the last 256 requests, and `lecdiag trace-capture` cannot always read them
+fast enough. The sequence numbers show how many are missing:
+
+| Recording | Recorded | Missing |
+| --- | --- | --- |
+| Loop, 0.2026.1230.6 | 242789 | 2.9 % |
+| Other recordings with 12000 or more requests, 0.2026.1230.4 to 0.2026.1230.6 | 12087 to 30133 | 1.5 to 11.8 % |
+| 0.2026.1230.7 | 16659 | 1.8 % |
+| 0.2026.1230.8 | 22276 | 6.8 % |
+| 0.2026.1230.9 | 21956 | 4.7 % |
+| 0.2026.1230.10 | 22385 | 6.4 % |
+| 0.2026.1230.10 after the PC restart | 26010 | 18.6 % |
+
+"None failed" therefore covers the recorded requests only. A failed request in a gap is
+not excluded by the recording. The suite results do not depend on it.
+
+### Endurance run and a live view starved of processor time (2026-12-31)
+
+Package 0.2026.1230.10, calibration signal on C1. The full native suite with 150 s of live
+acquisition ran in a loop from 00:06, with a restart of XStream after 30 cycles. The run
+stops at the first finding that is not explained. It stopped at 02:21 in cycle 39.
+
+| | Result |
+| --- | --- |
+| Cycles | 38 good, 1 with a FAIL |
+| Recorded XStream requests | 5423284, none failed, 0.54 % missing |
+| Driver messages about errors | none |
+| Hardware batch before and after | 11/11 each |
+| XStream | 115 to 120 MB, 1232 to 1263 handles, no trend |
+| Driver allocations (tag `LS65`) after 8.8 million | 3, together 8352 bytes |
+
+The nonpaged pool of the whole system grew from 106 MB to 141 MB. It does not belong to
+the driver, as the last row shows.
+
+The FAIL was "Live acquisition keeps updating": 170 of 190 looks had new data. Acquisition
+ran at less than half its usual rate, with pauses of up to 3.6 s, and then went on by
+itself. No request failed.
+
+**Cause: XStream did not get enough processor time.** The scope has four cores.
+
+- The Visual Studio background download ran from 02:17:38 to 02:25:30 and covers the whole
+  cycle. It used about 1.2 cores. The two cycles right after it passed.
+- The test itself took two shares. The kernel capture tool uses a full core, and XStream
+  was started by a scheduled task, which runs it below normal priority.
+- Controlled comparison: live acquisition for 11 s per step, with a hashing load below
+  normal priority switched on and off, and the state of XStream's threads sampled ten
+  times per second.
+
+| Load | Acquisitions/s, XStream below normal | Longest pause | Acquisitions/s, XStream normal | Longest pause |
+| --- | --- | --- | --- | --- |
+| none (three steps) | 46.0 to 47.6 | none | 47.0 to 47.7 | none |
+| 1 thread | 33.8 | 0.05 s | 42.4 | none |
+| 2 threads | 0 | whole step | 3.3 | 0.46 s |
+| 2 threads and disk reads | 0.7 | 11.4 s | 8.9 | 0.14 s |
+
+A pause here is a gap of more than 50 ms between two requests. The live check failed in
+the first run and passed in the second. During the pauses two to three XStream threads were
+ready and waited for a core. None was waiting inside a driver request.
+
+The test now starts XStream at normal priority, as a start from the desktop does, and runs
+the capture tool below normal.
+
+**Second part, 02:39 to 07:03, with that setup.** If only the live view pauses while another
+program uses at least 60 s of processor time in the cycle, the cycle is counted and the run
+goes on, for at most four such cycles.
+
+| | Result |
+| --- | --- |
+| Cycles | 75 good, 2 with a paused live view beside the background download |
+| Recorded XStream requests | 11502271, none failed, 0.75 % missing |
+| Driver messages about errors | none |
+| Hardware batch before and after | 11/11 each |
+| XStream | 119 to 121 MB, 1228 to 1247 handles, no trend |
+| Nonpaged pool of the whole system | 138 to 145 MB |
+| Driver allocations (tag `LS65`) after 26 million | 3, together 8352 bytes, as at the start |
+
+The background download started again at 05:17:17 and ended at 05:24:18. Cycles 47 and 48
+are the two that overlap it, and the only two with a FAIL: 138 of 197 and 180 of 200 looks
+had new data. The longest pauses were 7.5 s and 6.8 s, so normal priority alone does not
+prevent them. Both cycles went on by themselves and all their other checks passed. The
+pauses again lie between a finished transfer and the next command. Thread states were not
+sampled in these two cycles. In the comparison above threads of XStream waited behind a
+below-normal load even though XStream ran at normal priority, so some of its threads
+probably use a lower priority.
+
+Over the whole night all three cycles with a paused view overlap the background download,
+and none of the other 113 failed. Two more cycles between the parts also passed. Programs
+that use one or more cores should not run during measurements on this scope. The original
+driver was not compared.
+
+## Sleep support and first sleep test (2026-12-31)
+
+**Change.** `aacc607` handles sleep (R17). The driver closes admission, drains the
+requests, masks the board and requests D3. After D0 it runs the startup probe, writes the
+state of the original's [resume sequence](original-driver-analysis.md#sleep-and-resume),
+opens admission and signals `HibernateUp`. The hibernation handshake followed in `09af194`.
+
+Installed as oem127.inf / 0.2026.1231.1:
+
+    SYS 84A4C7D60B2FFAB82B61275A77C73AEF0F6EB1E4C6D904D12EAC2109DA9C65FF
+    INF 591ED60F7ABCF71035E7664851EB80812477E534288E16737FE5E2EFF28A33E5
+    CAT DC630E5B295D3B7149E846EED2151CBB6DFBBA2582F58B85B528EA9FD9347588
+
+Rollback: `pnputil /delete-driver oem127.inf /uninstall`. The device then uses
+0.2026.1230.10 (oem125.inf).
+
+| Check | Result |
+| --- | --- |
+| Offline tests, 15 scripts | PASS |
+| Hardware batch after the installation | 11/11 PASS |
+| Native XStream suite | 21 PASS, 0 FAIL, 1 SKIP |
+| Sleep with XStream open and live view running | **System crash before the sleep** |
+| Hardware batch after the crash and restart | 11/11 PASS |
+
+**Crash.** Bug check `0x10D` (WDF_VIOLATION), parameter 1 = `0xD`, at 10:40:45, in the
+moment the system was sent to sleep. The minidump names the device and its driver:
+
+- Parameter 2 is the device object of `\Driver\sctouch`, the ScreenCoder touch driver
+  (oem126.inf, branch `feature/screencoder-touch-20261231`).
+- Parameter 3 is a device power IRP for D3 to this device.
+- The stack is `PopIrpWorker`, `FxDevice::DispatchWithLock`,
+  `FxPkgFdo::DispatchDeviceSetPower`, `FxVerifierBugCheckWorker`.
+
+The touch driver declares itself the power policy owner. HIDCLASS already is the owner
+for its collections: `HidpPdoPower` requests the device power IRP itself. KMDF stops the
+system when an owner receives an IRP that it did not request.
+
+The acquisition driver is not on the crash stack. The dump does not show how far its own
+power-down had come, so the test says nothing about R17.
+
+`HidpPdoPower` requests D3 for every system state other than S0, so a normal shutdown or
+restart with that version probably crashes in the same way. This was not tested.
+
+**Second test, 11:07 to 11:09.** Touch driver 1.0.0.2 (oem128.inf, `2cf63e7`) leaves the
+power policy to HIDCLASS. A normal restart with it was clean. The system then slept for
+29 s with XStream open and live view running. It was woken by hand before the timer, so the
+timed wake is not tested. There was no bug check, and the touch devices returned to D0.
+
+The acquisition card did not come back. Kernel log, UTC:
+
+    10:07:59.330 POWER: minor=0x02 type=1 state=4
+    10:07:59.330 IRQ masked: INTEN 0x0000000E -> 0
+    10:07:59.330 POWER: device state D3 status=0x00000000
+    10:08:26.830 POWER: minor=0x02 type=1 state=1
+    10:08:26.920 POWER: device state D0 status=0xC000000E
+
+- The way into sleep worked: requests drained, board masked, D3.
+- PCI.SYS failed the D0 request with STATUS_NO_SUCH_DEVICE. In its power-up timer callback
+  it reads the identity of the device once and returns this status if the read fails or the
+  identity differs (static reading of the 19045 binary).
+- The driver kept refusing requests, as designed. XStream stayed responsive, without new
+  data, and closed normally.
+- About 4.5 minutes later a device restart succeeded at once: D0, START bit 0 set. Hardware
+  batch 11/11, native suite 21 PASS, 0 FAIL, 1 SKIP, without a system restart.
+
+So the board was probably not ready yet after the wake. How long it needs was not measured.
+
+**Change.** `59d2532` repeats the D0 request every 250 ms, up to 40 times, while it holds the
+system power IRP. PCI.SYS keeps no state from a failed attempt that would refuse the next
+one (same static reading). Offline tests: 15 scripts PASS.
+
+**Third test, 11:32 to 11:34.** 0.2026.1231.2 (oem129.inf, `59d2532`) was installed at 11:29:
+hardware batch 11/11. The system slept for about 70 s with XStream open and live view running,
+and woke by the timer. There was no bug check. The card still refused requests. UTC:
+
+    10:33:45.800 POWER: minor=0x02 type=1 state=1
+    10:33:45.890 POWER: device state D0 status=0xC000000E
+    10:33:46.150 POWER: minor=0x02 type=1 state=1
+    10:33:46.166 LEGACY_START: START readback=0x00000000 bit0=0
+    10:33:47.381 POWER: board set up again, status=0xC0000001
+    10:33:47.381 POWER: device state D0 status=0x00000000
+
+- The repeated D0 request worked: the second attempt succeeded, 350 ms after the first
+  request.
+- START bit 0 was clear right after it. The startup probe tries once, so the driver stayed
+  closed, as designed.
+- XStream stayed responsive without new data. It had changed the trigger mode to Single, as
+  in the second test.
+- A device restart 200 s later found START bit 0 set at once. The PCI configuration was the
+  same as before the sleep. Hardware batch 11/11, native suite 21 PASS, 0 FAIL, 1 SKIP.
+
+So the board most likely needs more time until START works. How long is still not measured.
+
+**Change.** `9e89027` repeats a silent START attempt every 250 ms, up to 40 times, before the
+startup probe, and traces each one. Offline tests: 15 scripts PASS, six deliberate faults
+caught. Built as 0.2026.1231.3.
+
+**Fourth test, 11:57 to 11:59.** 0.2026.1231.3 (oem130.inf, `9e89027`): hardware batch 11/11.
+The system slept for about 70 s with XStream open and live view running, and woke by the
+timer. There was no bug check, and the card came back by itself:
+
+- The second D0 request succeeded. START bit 0 was set 3.1 s after the wake, at the eleventh
+  attempt, and the board was set up 3.8 s after the wake.
+- The PCI configuration was the same as before the sleep.
+- XStream did not go on. It showed "Unable to Arm the Board" and sent no more requests, also
+  after its messages were confirmed and the trigger mode was set to Auto. A restart of
+  XStream alone was enough.
+
+XStream measures until the power goes down, and its first request after the wake was refused.
+See [how XStream handles sleep](original-driver-analysis.md#sleep-and-resume).
+
+**Experiment without sleep.** The events of `0x00223100` were signalled by hand to a running
+XStream. After `HibernateDown` it answered with `HibernateDownReady` within 0.3 s and stopped
+all requests. After `HibernateUp` it set up the board, measured again by itself and showed no
+message. `HibernateUp` alone had no visible effect on a measuring XStream.
+
+**Change.** `09af194` uses these events for every sleep state. When the system asks about
+sleep, the driver signals `HibernateDown` and waits up to 30 s for `HibernateDownReady`.
+`HibernateUp` follows when requests are accepted again, when the wake fails, or when the
+system stays awake. Offline tests: 15 scripts PASS, six deliberate faults caught.
+
+Installed as oem131.inf / 0.2026.1231.4:
+
+    SYS 6D272C81080305777AF32972565287763E1DDF7DE1EBFCB5CF5ED9496F2A7822
+    INF 2EC02BF7834028F758549A7970D0DDFF9E0F141471C78982B0AAAA9DD033854B
+    CAT 16F31C63B635AAB995740D55C9738F0A4C509BA3D24EB6F69E62231214CC4C5B
+
+Rollback: `pnputil /delete-driver oem131.inf /uninstall`. The device then uses
+0.2026.1231.3 (oem130.inf).
+
+**Fifth and sixth test.** Both with XStream open and measuring, about 70 s of sleep, wake by
+the timer, no bug check and no card restart afterwards:
+
+| Check | Fifth, 12:20, 10 us/div | Sixth, 12:28, roll mode at 1 s/div |
+| --- | --- | --- |
+| XStream answers before the sleep | PASS | PASS |
+| Card works again by itself | PASS, 3.8 s after the wake | PASS, time not recorded |
+| XStream error message | none | none |
+| Trigger mode after the wake | Stopped | Stopped |
+| Live view after setting Auto | 8 of 8 | 5 of 5 in roll mode, then 5 of 5 at 10 us/div |
+| Hardware batch | 11/11 PASS | 11/11 PASS |
+| Native XStream suite | 21 PASS, 0 FAIL, 1 SKIP | 21 PASS, 0 FAIL, 1 SKIP |
+
+The kernel log of the sixth test ends before the wake, because the capture time was set too
+short. The card check 1 s after the return to the test program passed.
+
+**What the user sees.** XStream is in trigger mode Stopped after the wake and measures again
+after Auto is selected. XStream does this itself: its resume handler sets the trigger mode.
+
+**Seventh test, 14:06, XStream closed.** Same driver, 0.2026.1231.4. No bug check, the card
+worked again by itself 3.7 s after the wake, hardware batch 11/11. XStream then started and
+measured normally, native suite 21 PASS, 0 FAIL, 1 SKIP. But the way into sleep took 30 s:
+
+    13:06:07.327 POWER: minor=0x03 type=0 state=4
+    13:06:37.342 POWER: client asked to pause, status=0x00000102
+    13:06:37.347 POWER: device state D3 status=0x00000000
+
+The driver kept the events of the closed XStream until the device was stopped, so it asked a
+client that was gone and waited the full time. The wake by the timer came about 21 s after
+the set time, 60 s after the board lost power. When it lost power, 39 s were left until the
+set time. In the other timed tests with a kernel log at least 60 s were left, and the wake
+was on time. So a minimum of 60 s is likely, but it was not examined.
+
+**Unplanned sleep, 14:11 to 14:56, XStream closed.** After a timer wake without user input
+Windows sleeps again after two minutes. The test program had released its lock too early. The
+system slept for 45 minutes and was woken with the power button. The card worked, XStream
+started and measured (5 of 5 looks with new data). The hardware batch was not repeated.
+
+**Change.** `7f76b4d` releases the three events when the handle closes through which they
+were registered. This also ends a wait that is running. XStream registers them through one
+of its first handles, and those stay open until it ends. Offline tests: 15 scripts PASS, six
+deliberate faults caught.
+
+Installed as oem132.inf / 0.2026.1231.5:
+
+    SYS B2F1EFBCDD7F75645C5313500423DDC4633539A338642CFF38AC31B8079E26E9
+    INF 4124A8C9BF3AEE59A2A27184709680C85EAF7AF2A291619BA1DBD81F8A67BF31
+    CAT 069BC9BA858BADCF57266A6ED86437C942D70140694C48A1A5354EE7D3798F6F
+
+Rollback: `pnputil /delete-driver oem132.inf /uninstall`. The device then uses
+0.2026.1231.4 (oem131.inf).
+
+**Tests with 0.2026.1231.5.** Both about 70 s of sleep, wake by the timer on time, no bug
+check. XStream was closed between the two tests, so the second one is the case that failed:
+
+| Check | 15:06, XStream measuring | 15:09, XStream closed before |
+| --- | --- | --- |
+| From the question about sleep to D3 | 16 ms | 13 ms, no pause request |
+| Card works again by itself | PASS, 3.7 s after the wake | PASS, 3.7 s after the wake |
+| XStream | no error message, Stopped, 6 of 6 after Auto | starts and measures normally |
+
+Hardware batch 11/11 after the installation and after the second sleep. Native suite after the
+second sleep: 21 PASS, 0 FAIL, 1 SKIP. The touch devices work.
+
+**Not tested.** Sleep during a self-calibration or a transfer of long records. Hibernation
+(S4), hybrid sleep and fast startup cannot occur on this instrument, because hibernation is
+switched off.

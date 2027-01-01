@@ -143,7 +143,8 @@ The captured original x86 build identifies **27 top-level IOCTL dispatch
 values** (26 buffered, one METHOD_NEITHER). The newly source-implemented `0xCFDC2400` pending-control case
 brings the native x64 top-level switch to **24/27 represented**
 (23 having varying degrees of functional implementation, one
-deliberately gated: `0xCFDD219F`). **Three** original values still
+deliberately gated: `0xCFDD219F`, implemented since on
+`feature/common-buffer-pool-20261230` in `54dbae0`). **Three** original values still
 lack any top-level x64 case. The separate observed x64
 `0x00222400` handler is outside the 27-value original inventory.
 
@@ -186,7 +187,9 @@ persistent bit-31 behavior still lack a real runtime test.
 See [CFDC2194 status-latch investigation](
 cfdc2194-status-latch-investigation.md).
 
-The gated `0xCFDD219F` still needs careful WOW64/MDL/DMA validation.
+`0xCFDD219F` is gated on this branch. Its observed one-channel form is implemented on
+`feature/common-buffer-pool-20261230` and verified on the scope (see
+[RAM/DMA compatibility](oem100-ram-dma-compatibility.md)).
 Other represented top-level handlers (especially nested `0xCFDC2110`
 and variant `0xCFDC2138`) do not imply full behavior for all original
 subcommands and transfer shapes. The earlier 2026-09-28 coverage
@@ -349,6 +352,9 @@ struct {
 The driver returns one 32-bit value and uses `READ_REGISTER_ULONG`.
 
 ## Generic register write: 0xCFDC21C4
+
+Refused with STATUS_ACCESS_DENIED on `feature/common-buffer-pool-20261230` since
+`fbb3469`. The original behavior is described below.
 
 Accepted forms:
 
@@ -622,7 +628,9 @@ The original 2008 binary confirms the following event/control semantics:
 - `0x00222C04`: input exactly one byte; stores a device-level control flag.
 - `0xCFDC2180`: input exactly one 32-bit user event handle, no output.
 - `0xCFDC218C`: input exactly one 32-bit user event handle, no output.
-- `0x00223100`: input exactly three 32-bit user event handles, no output.
+- `0x00223100`: input exactly three 32-bit user event handles, no output. They report
+  resume, hibernation and the answer to it, see
+  [sleep and resume](original-driver-analysis.md#sleep-and-resume).
 
 The original driver references these event handles with
 `ObReferenceObjectByHandle` using `EVENT_MODIFY_STATE`, clears the referenced
@@ -640,6 +648,9 @@ The original handler reads a DWORD millisecond count from the first four input
 bytes and accepts an optional fifth control byte. Internally it converts the
 millisecond value to a negative 100-ns relative interval and calls
 `KeDelayExecutionThread(KernelMode, FALSE, ...)`.
+
+The 32-bit conversion limits the original to about 214.7 s. The x64 driver applies
+the same limit since `012e0a9` (`feature/common-buffer-pool-20261230`).
 
 The legacy helper also toggles an auxiliary hardware register around the delay.
 The x64 compatibility implementation intentionally reproduces only the
