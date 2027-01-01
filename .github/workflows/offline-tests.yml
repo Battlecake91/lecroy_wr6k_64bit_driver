@@ -5,6 +5,7 @@ on:
     branches:
       - feature/oem100-ram-dma32
       - feature/common-buffer-pool-20261230
+      - main
     paths:
       - 'driver/**'
       - 'scripts/*.ps1'
