@@ -1173,6 +1173,47 @@ LecCommitLegacyInterruptMask(
     return STATUS_SUCCESS;
 }
 
+/*
+ * Registers that only the driver may program. Writing them from a client starts
+ * DMA with an address the driver did not check, loses an interrupt, or drives
+ * the license wire or the FPGA programming pins. Writing ERRS or INTST
+ * acknowledges what is pending. The raw register write 0xCFDC21C4 is refused
+ * for the same reason.
+ */
+static
+BOOLEAN
+LecIsProtectedLegacyRegister(
+    _In_ UCHAR Bar,
+    _In_ ULONG Offset
+    )
+{
+    switch (((ULONG)Bar << 16) | Offset) {
+    case 0x00004:   /* ERRS */
+    case 0x0000C:   /* START */
+    case 0x00040:   /* SGTA */
+    case 0x00044:   /* IIMTC */
+    case 0x00048:   /* IIMCL */
+    case 0x00080:   /* INTST */
+    case 0x00084:   /* INTEN */
+    case 0x10004:   /* CLRERR */
+    case 0x10008:   /* CLRIRQ */
+    case 0x10020:   /* JTAGNUM */
+    case 0x10024:   /* JTAGDAT */
+    case 0x10040:   /* MAMDAT */
+    case 0x10044:   /* MAMPGO */
+    case 0x10060:   /* MAMSEQ */
+    case 0x10064:   /* MAMRGO */
+    case 0x10080:   /* MTTCTL */
+    case 0x10084:   /* MTTRGO */
+    case 0x100C0:   /* GPIODIR */
+    case 0x100C4:   /* GPIODAT */
+    case 0x20040:   /* ONEWIRE */
+        return TRUE;
+    default:
+        return FALSE;
+    }
+}
+
 static
 NTSTATUS
 LecSetLegacyRegister(
@@ -1222,10 +1263,11 @@ LecSetLegacyRegister(
      * Keep the native driver's existing software state coherent for the
      * registers that already have explicit shadows. Other entries have no
      * independent native shadow and are written directly after normal BAR
-     * validation.
+     * validation. Type 1 marks the read-only entries.
      */
-    if (entry->Bar == 0 && entry->Offset == 0x084) {
-        status = LecCommitLegacyInterruptMask(DevExt, value);
+    if (entry->Type == 1 ||
+        LecIsProtectedLegacyRegister(entry->Bar, entry->Offset)) {
+        status = STATUS_ACCESS_DENIED;
     }
     else {
         status = LecResolveRegister(
