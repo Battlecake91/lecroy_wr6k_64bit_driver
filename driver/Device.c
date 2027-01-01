@@ -80,7 +80,46 @@ LecReleaseLegacyEvents(
     DevExt->LegacyEvent2 = NULL;
     DevExt->LegacyEvent3 = NULL;
     DevExt->LegacyEvent4 = NULL;
+    DevExt->LegacyClientFile = NULL;
+    DevExt->LegacyClientPaused = FALSE;
 
+    KeReleaseSpinLock(&DevExt->LegacyEventLock, oldIrql);
+
+    for (i = 0; i < RTL_NUMBER_OF(released); ++i) {
+        if (released[i] != NULL) {
+            ObDereferenceObject(released[i]);
+        }
+    }
+}
+
+/*
+ * The client closed the handle it registered its three events with. Nobody answers
+ * a pause request any more, so a wait that is running ends as well.
+ */
+VOID
+LecReleaseClientEvents(
+    _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
+    _In_opt_ PFILE_OBJECT OwnerFile
+    )
+{
+    PKEVENT released[3] = { NULL, NULL, NULL };
+    KIRQL oldIrql;
+    ULONG i;
+
+    KeAcquireSpinLock(&DevExt->LegacyEventLock, &oldIrql);
+    if (OwnerFile != NULL && DevExt->LegacyClientFile == OwnerFile) {
+        released[0] = DevExt->LegacyEvent2;
+        released[1] = DevExt->LegacyEvent3;
+        released[2] = DevExt->LegacyEvent4;
+        DevExt->LegacyEvent2 = NULL;
+        DevExt->LegacyEvent3 = NULL;
+        DevExt->LegacyEvent4 = NULL;
+        DevExt->LegacyClientFile = NULL;
+        DevExt->LegacyClientPaused = FALSE;
+        if (released[2] != NULL) {
+            KeSetEvent(released[2], IO_NO_INCREMENT, FALSE);
+        }
+    }
     KeReleaseSpinLock(&DevExt->LegacyEventLock, oldIrql);
 
     for (i = 0; i < RTL_NUMBER_OF(released); ++i) {
@@ -152,7 +191,39 @@ LecLegacyBuzzerPulse(
     WRITE_REGISTER_ULONG(buzzer, 0);
 }
 
-static
+/*
+ * One silent START attempt, for a board that has just got its power back. The
+ * startup probe follows once this succeeds.
+ */
+NTSTATUS
+LecStartBoard(
+    _In_ PLECS65_DEVICE_EXTENSION DevExt
+    )
+{
+    volatile ULONG* start;
+    LARGE_INTEGER interval;
+    ULONG before;
+    ULONG raw;
+
+    if (!DevExt->Started || DevExt->Bar[0] == NULL ||
+        DevExt->BarLength[0] < LECS65_BAR0_START_OFFSET + sizeof(ULONG)) {
+        return STATUS_DEVICE_CONFIGURATION_ERROR;
+    }
+
+    start = (volatile ULONG*)(DevExt->Bar[0] + LECS65_BAR0_START_OFFSET);
+    before = READ_REGISTER_ULONG(start);
+    WRITE_REGISTER_ULONG(start, 1);
+
+    interval.QuadPart = -1000LL; /* 100 us */
+    (VOID)KeDelayExecutionThread(KernelMode, FALSE, &interval);
+
+    raw = READ_REGISTER_ULONG(start);
+    LecTrace("POWER: START 0x%08X -> 0x%08X\n", before, raw);
+
+    if (raw == 0xFFFFFFFFUL) return STATUS_DEVICE_NOT_CONNECTED;
+    return (raw & 1UL) != 0 ? STATUS_SUCCESS : STATUS_DEVICE_NOT_READY;
+}
+
 NTSTATUS
 LecRunLegacyStartupProbe(
     _Inout_ PLECS65_DEVICE_EXTENSION DevExt
@@ -206,6 +277,12 @@ LecRunLegacyStartupProbe(
         "LEGACY_START: START readback=0x%08lX bit0=%lu\n",
         raw,
         bit0);
+
+    /* A board that does not answer reads as all ones, bit 0 included. */
+    if (raw == 0xFFFFFFFFUL) {
+        LecTrace("LEGACY_START: the board does not answer\n");
+        return STATUS_DEVICE_NOT_CONNECTED;
+    }
 
     if (bit0 == 0) {
         LecLegacyBuzzerPulse(DevExt, 1200);
@@ -431,6 +508,78 @@ LecHandleStartDevice(
     return STATUS_SUCCESS;
 }
 
+/*
+ * Windows labels device objects as low integrity, which lets sandboxed processes
+ * of the logged-on user open them for writing. PnP does not take a label from
+ * the INF, so set "medium, no write up" here. It applies to the whole stack.
+ */
+static
+VOID
+LecProtectFromLowIntegrity(
+    _In_ PDEVICE_OBJECT DeviceObject
+    )
+{
+    typedef struct _LABEL_DESCRIPTOR {
+        SECURITY_DESCRIPTOR_RELATIVE Descriptor;
+        ACL Sacl;
+        ACE_HEADER AceHeader;
+        ACCESS_MASK Policy;
+        SID Sid;
+    } LABEL_DESCRIPTOR;
+
+    static const LABEL_DESCRIPTOR label = {
+        {
+            SECURITY_DESCRIPTOR_REVISION,
+            0,
+            SE_SELF_RELATIVE | SE_SACL_PRESENT,
+            0,
+            0,
+            FIELD_OFFSET(LABEL_DESCRIPTOR, Sacl),
+            0
+        },
+        {
+            ACL_REVISION,
+            0,
+            sizeof(LABEL_DESCRIPTOR) - FIELD_OFFSET(LABEL_DESCRIPTOR, Sacl),
+            1,
+            0
+        },
+        {
+            SYSTEM_MANDATORY_LABEL_ACE_TYPE,
+            0,
+            sizeof(LABEL_DESCRIPTOR) - FIELD_OFFSET(LABEL_DESCRIPTOR, AceHeader)
+        },
+        SYSTEM_MANDATORY_LABEL_NO_WRITE_UP,
+        {
+            SID_REVISION,
+            1,
+            SECURITY_MANDATORY_LABEL_AUTHORITY,
+            { SECURITY_MANDATORY_MEDIUM_RID }
+        }
+    };
+    HANDLE handle;
+    NTSTATUS status;
+
+    status = ObOpenObjectByPointer(
+        DeviceObject,
+        OBJ_KERNEL_HANDLE,
+        NULL,
+        WRITE_OWNER,
+        NULL,
+        KernelMode,
+        &handle);
+    if (NT_SUCCESS(status)) {
+        status = ZwSetSecurityObject(
+            handle,
+            LABEL_SECURITY_INFORMATION,
+            (PSECURITY_DESCRIPTOR)&label);
+        ZwClose(handle);
+    }
+
+    /* The access list still applies if this fails, so the device may start. */
+    LecTrace("START_DEVICE: integrity label status=0x%08X\n", status);
+}
+
 static
 VOID
 LecEnableInterfaces(
@@ -485,21 +634,32 @@ LecS65Pnp(
     PLECS65_DEVICE_EXTENSION devExt =
         (PLECS65_DEVICE_EXTENSION)DeviceObject->DeviceExtension;
     PIO_STACK_LOCATION stack = IoGetCurrentIrpStackLocation(Irp);
-    NTSTATUS status;
+    NTSTATUS status = IoAcquireRemoveLock(&devExt->RemoveLock, Irp);
 
+    if (!NT_SUCCESS(status)) {
+        Irp->IoStatus.Status = status;
+        Irp->IoStatus.Information = 0;
+        IoCompleteRequest(Irp, IO_NO_INCREMENT);
+        return status;
+    }
     LecTrace("PNP: minor=0x%02X\n", stack->MinorFunction);
 
     switch (stack->MinorFunction) {
     case IRP_MN_START_DEVICE:
         status = LecForwardAndWait(devExt, Irp);
         if (NT_SUCCESS(status)) {
-            status = LecHandleStartDevice(
-                devExt,
-                stack->Parameters.StartDevice.AllocatedResourcesTranslated);
-
+            /* Reject retained/unknown DMA ownership before board startup MMIO. */
+            status = LecDmaRuntimeStart(devExt);
+            if (NT_SUCCESS(status)) {
+                status = LecHandleStartDevice(
+                    devExt,
+                    stack->Parameters.StartDevice.AllocatedResourcesTranslated);
+                if (!NT_SUCCESS(status)) LecDmaRuntimeStop(devExt);
+            }
             if (NT_SUCCESS(status)) {
                 NTSTATUS irqStatus;
 
+                InterlockedExchange(&devExt->DmaHardwareUnavailable, 0);
                 devExt->Started = TRUE;
 
                 /*
@@ -516,41 +676,65 @@ LecS65Pnp(
                         irqStatus);
                 }
 
+                LecProtectFromLowIntegrity(devExt->Self);
+                LecOpenIoAdmission(devExt);
                 LecEnableInterfaces(devExt);
             }
         }
 
         Irp->IoStatus.Status = status;
+        IoReleaseRemoveLock(&devExt->RemoveLock, Irp);
         IoCompleteRequest(Irp, IO_NO_INCREMENT);
         return status;
 
     case IRP_MN_STOP_DEVICE:
+        LecCloseIoAdmission(devExt, FALSE);
         devExt->Started = FALSE;
         LecDisableInterfaces(devExt);
         LecDisconnectInterrupt(devExt);
+        KeFlushQueuedDpcs();
+        if (devExt->LegacyTimerInitialized) {
+            KeCancelTimer(&devExt->LegacyTimer);
+            devExt->LegacyTimerInitialized = FALSE;
+        }
         LecReleaseLegacyEvents(devExt);
+        LecDmaRuntimeStop(devExt);
         LecReleaseAllTransfers(devExt);
         LecUnmapBars(devExt);
-        IoSkipCurrentIrpStackLocation(Irp);
-        return IoCallDriver(devExt->LowerDeviceObject, Irp);
+        return LecForwardLockedIrp(devExt, Irp, FALSE);
 
     case IRP_MN_SURPRISE_REMOVAL:
+        LecDmaRuntimeSurprise(devExt);
+        LecCloseIoAdmission(devExt, FALSE);
         devExt->Started = FALSE;
         LecDisableInterfaces(devExt);
         LecDisconnectInterrupt(devExt);
+        KeFlushQueuedDpcs();
+        if (devExt->LegacyTimerInitialized) {
+            KeCancelTimer(&devExt->LegacyTimer);
+            devExt->LegacyTimerInitialized = FALSE;
+        }
         LecReleaseLegacyEvents(devExt);
+        LecDmaRuntimeStop(devExt);
         LecReleaseAllTransfers(devExt);
         LecUnmapBars(devExt);
-        IoSkipCurrentIrpStackLocation(Irp);
-        return IoCallDriver(devExt->LowerDeviceObject, Irp);
+        return LecForwardLockedIrp(devExt, Irp, FALSE);
 
     case IRP_MN_REMOVE_DEVICE:
         devExt->Removed = TRUE;
+        LecCloseIoAdmission(devExt, FALSE);
+        IoReleaseRemoveLockAndWait(&devExt->RemoveLock, Irp);
         devExt->Started = FALSE;
 
         LecDisableInterfaces(devExt);
         LecDisconnectInterrupt(devExt);
+        KeFlushQueuedDpcs();
+        if (devExt->LegacyTimerInitialized) {
+            KeCancelTimer(&devExt->LegacyTimer);
+            devExt->LegacyTimerInitialized = FALSE;
+        }
         LecReleaseLegacyEvents(devExt);
+        LecDmaRuntimeStop(devExt);
         LecReleaseAllTransfers(devExt);
         LecUnmapBars(devExt);
 
@@ -575,31 +759,31 @@ LecS65Pnp(
         }
 
         IoDetachDevice(devExt->LowerDeviceObject);
+        IoFreeWorkItem(devExt->PowerUpWorkItem);
         IoDeleteDevice(DeviceObject);
         return status;
 
     default:
-        IoSkipCurrentIrpStackLocation(Irp);
-        return IoCallDriver(devExt->LowerDeviceObject, Irp);
+        return LecForwardLockedIrp(devExt, Irp, FALSE);
     }
 }
 
-NTSTATUS
-LecS65Power(
-    _In_ PDEVICE_OBJECT DeviceObject,
-    _Inout_ PIRP Irp
-    )
+/* Forwarded requests retain their remove lock through lower completion. */
+static NTSTATUS
+LecReleaseForwardedIrpLock(PDEVICE_OBJECT DeviceObject, PIRP Irp, PVOID Context)
 {
-    PLECS65_DEVICE_EXTENSION devExt =
-        (PLECS65_DEVICE_EXTENSION)DeviceObject->DeviceExtension;
-    PIO_STACK_LOCATION stack = IoGetCurrentIrpStackLocation(Irp);
+    PLECS65_DEVICE_EXTENSION devExt = Context;
+    UNREFERENCED_PARAMETER(DeviceObject);
+    if (Irp->PendingReturned) IoMarkIrpPending(Irp);
+    IoReleaseRemoveLock(&devExt->RemoveLock, Irp);
+    return STATUS_CONTINUE_COMPLETION;
+}
 
-    LecTrace("POWER: minor=0x%02X type=%u state=%u\n",
-        stack->MinorFunction,
-        stack->Parameters.Power.Type,
-        stack->Parameters.Power.State.SystemState);
-
-    PoStartNextPowerIrp(Irp);
-    IoSkipCurrentIrpStackLocation(Irp);
-    return PoCallDriver(devExt->LowerDeviceObject, Irp);
+NTSTATUS
+LecForwardLockedIrp(PLECS65_DEVICE_EXTENSION DevExt, PIRP Irp, BOOLEAN IsPowerIrp)
+{
+    IoCopyCurrentIrpStackLocationToNext(Irp);
+    IoSetCompletionRoutine(Irp, LecReleaseForwardedIrpLock, DevExt, TRUE, TRUE, TRUE);
+    return IsPowerIrp ? PoCallDriver(DevExt->LowerDeviceObject, Irp) :
+        IoCallDriver(DevExt->LowerDeviceObject, Irp);
 }

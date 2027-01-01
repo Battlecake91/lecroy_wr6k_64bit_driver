@@ -1,0 +1,107 @@
+name: Publish oem100 candidate 1 pre-release
+
+on:
+  push:
+    branches: [feature/oem100-ram-dma32]
+    paths: ['.github/workflows/publish-oem100-candidate1.yml']
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: publish-oem100-candidate1
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: Battlecake91/lecroy_wr6k_64bit_driver
+      TAG: test-oem100-ram-dma32-0.2026.1201.1
+      SOURCE: fff68012523956c06395544dfda9e18b1ec5f205
+      ZIP: oem100-candidate1-unsigned.zip
+    steps:
+      - name: Retrieve exact existing CI artifact and verify all hashes
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GH_REPO/actions/artifacts/15541934770/zip" \
+            --output "$ZIP"
+          echo "46120ee0ebbfd319be109681f920a8cb52bd47c5258ed7246a9dfd1d4c8dfd09  $ZIP" | sha256sum --check
+          python3 - <<'PY'
+          import hashlib, json, os, zipfile
+          expected = {
+              "LecS65AcqDrv.sys": "F9B8D1CD69ED96AF677CE32BCA392CFA97A128FD467D29AB147C451ADE751321",
+              "LecS65AcqDrv.inf": "112151E12272A4C2ABA9E9CF60930AE9C9277715CD7CFA6F9BA4B9336C017C6C",
+              "candidate-manifest.json": "CE82952F948FAA9A5C3702D8F95EB4533F7DD24BBF0E3C951AB25B60D7DF7EBB",
+          }
+          with zipfile.ZipFile(os.environ["ZIP"]) as z:
+              assert sorted(z.namelist()) == sorted(expected)
+              for name, digest in expected.items():
+                  assert hashlib.sha256(z.read(name)).hexdigest().upper() == digest, name
+                  print("PASS:", name, digest)
+              manifest = json.loads(z.read("candidate-manifest.json"))
+              assert manifest["driver_source"] == os.environ["SOURCE"]
+              assert manifest["normal_retirement"] == 1
+              assert manifest["driver_version"] == "0.2026.1201.1"
+              assert str(manifest["run_id"]) == "46752263459"
+          PY
+      - name: Publish explicitly labeled test-only pre-release
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite." >&2
+            exit 1
+          fi
+          cat > release-notes.md <<'EOF'
+          ## TEST CANDIDATE 1 — NOT A PRODUCTION RELEASE
+
+          **Unsigned development package. No hardware qualification yet. Do not install without separate owner approval.**
+          
+          Intended first functional test: LeCroy WR6k PCI 1570:0005, Windows x64, 2 GiB installed RAM. 8 GiB is not yet qualified. Requires local preparation and signing with the existing authorized test certificate. This package does not change Windows security settings or install anything.
+
+          - Driver version: `0.2026.1201.1`
+          - Source: `fff68012523956c06395544dfda9e18b1ec5f205`
+          - Configuration: Release x64, normal retirement policy 1 (bounded owner-accepted compatibility assumption, not independent hardware-idle proof).
+          - WDK compile/link: zero errors and warnings; offline mapping, descriptor, completion and race tests passed.
+          - Exact original unsigned CI archive from run [46752263459](https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/actions/runs/46752263459), artifact 15541934770. No rebuild or repackaging.
+          - Reference rollback: preserve the exact existing oem100 package, version 0.2026.930.54.
+
+          ### SHA-256
+
+          | File | SHA-256 |
+          | --- | --- |
+          | oem100-candidate1-unsigned.zip | `46120EE0EBBFD319BE109681F920A8CB52BD47C5258ED7246A9DFD1D4C8DFD09` |
+          | LecS65AcqDrv.sys (unsigned) | `F9B8D1CD69ED96AF677CE32BCA392CFA97A128FD467D29AB147C451ADE751321` |
+          | LecS65AcqDrv.inf | `112151E12272A4C2ABA9E9CF60930AE9C9277715CD7CFA6F9BA4B9336C017C6C` |
+          | candidate-manifest.json | `CE82952F948FAA9A5C3702D8F95EB4533F7DD24BBF0E3C951AB25B60D7DF7EBB` |
+
+          This pre-release is not marked Latest. See the [preparation procedure](https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/blob/feature/oem100-ram-dma32/docs/oem100-ram-dma-compatibility.md). No signing key or proprietary reference package is included.
+          EOF
+          gh release create "$TAG" "$ZIP" --repo "$GH_REPO" --target "$SOURCE" \
+            --title "TEST CANDIDATE 1 - WR6k DMA32 - 0.2026.1201.1 (UNSIGNED)" \
+            --notes-file release-notes.md --prerelease --latest=false
+          gh release view "$TAG" --repo "$GH_REPO" --json isPrerelease,isDraft,url,tagName,assets
+          gh api "repos/$GH_REPO/releases/tags/$TAG" > published.json
+          python3 - <<'PY'
+          import json, os
+          with open("published.json") as f:
+              r = json.load(f)
+          assert r["prerelease"] and not r["draft"]
+          assert r["tag_name"] == os.environ["TAG"]
+          assert r["target_commitish"] == os.environ["SOURCE"]
+          assert len(r["assets"]) == 1
+          a = r["assets"][0]
+          assert a["name"] == os.environ["ZIP"]
+          assert a["size"] == 35019
+          assert a["digest"] == "sha256:46120ee0ebbfd319be109681f920a8cb52bd47c5258ed7246a9dfd1d4c8dfd09"
+          print("PRERELEASE_VERIFIED", r["html_url"], a["browser_download_url"])
+          PY

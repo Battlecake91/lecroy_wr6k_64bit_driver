@@ -1,0 +1,46 @@
+name: offline driver tests
+
+on:
+  push:
+    branches:
+      - feature/oem100-ram-dma32
+      - feature/common-buffer-pool-20261230
+    paths:
+      - 'driver/**'
+      - 'scripts/*.ps1'
+      - 'tests/dry/**'
+      - '.github/workflows/offline-tests.yml'
+  pull_request:
+    paths:
+      - 'driver/**'
+      - 'scripts/*.ps1'
+      - 'tests/dry/**'
+      - '.github/workflows/offline-tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline-windows:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run all offline tests
+        shell: powershell
+        run: .\tests\dry\run-all.ps1
+
+  integration-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compare the original MMIO sequence and the DMA integration boundaries
+        run: |
+          git fetch --depth=1 origin 2f21a53d92ca283c42e322f2fc661c67a986e855
+          python3 tests/dry/test-oem100-integration.py

@@ -1,0 +1,870 @@
+# oem100 RAM compatibility: scoped investigation and proposed correction
+
+Status: analysis only, no source modification or live-test authorization.
+Owner functional reference: oem100.inf 0.2026.930.54 with 2 GiB installed
+RAM. Previous failures occurred with 8 GiB and other package selections;
+a controlled same-package capacity comparison is not yet documented.
+Do not infer a 2 GiB addressing limit or that all failures have one cause.
+
+## Source evidence
+
+Candidate oem100 source: 2f21a53d92ca283c42e322f2fc661c67a986e855.
+Exact source/binary identity remains open. Acquisition.c lines 55-111
+probe/lock user pages in MDL chunks; lines 116-255 allocate a 0x33000-byte
+nonpaged table and derive both data and descriptor page addresses directly
+from CPU PFNs. The first table page, chain pages, and data extent each
+reject addresses beyond MAXULONG with STATUS_NOT_SUPPORTED. Lines 258-357
+build this table before publishing the registration token. Ioctl.c
+4435-4487 returns the registration status via CFDC2124; the 32-bit user VA
+is not the DMA address. The data length excludes the four-byte trailer.
+The 96 MiB registration maximum is distinct from the MAM request limit
+(<16 MiB); MDL chunks are 32 MiB. Preserve existing request limits.
+Ioctl.c 1780-1900 (MTT) and 3440-3690 (MAM) both consume the table address
+and dword count. MAM reports requested bytes even after some hardware
+failures; do not extend that behavior to a failed mapping/copyback.
+Descriptor format: 8-byte count/address, page links and zero terminator.
+No high address truncation, assumed 64-bit FPGA DMA, or permanent RAM cap.
+
+## Existing evidence that narrows the diagnosis
+
+At experimental reference 5fe3c025044cf42d5b8a042510d45dc5a430b2bd,
+docs/dma-architecture.md lines 232-264 record Batch 15 CFDC2124 returning
+ERROR_NOT_SUPPORTED before any launch; the two matching categories were
+table/source PFNs above 4 GiB. Batch 17 subsequently demonstrated a 4-KiB
+MDL-only registration and Windows logical SG/common-table preparation on
+the actual adapter with no launch. These are historical observations,
+not a trace of the latest oem100 failure. Later transaction success counts
+did not establish functional parity. Do not copy launch budgets, MTT
+experimental restrictions, MMIO sequences or unrelated rewrites.
+
+## Proposed bounded correction
+
+1. Preserve exact historical binary and 2 GiB hardware configuration.
+   Establish the exact oem100 source/tree as far as local evidence permits.
+2. Keep CFDC2124 ABI/token ownership, length checks and locked MDL chain.
+   Remove dependency on CPU PFN address representability at registration.
+3. At START acquire the real PDO's Windows DMA adapter with 32-bit device
+   address capability. Allocate the page-aligned hardware descriptor
+   common buffer via the adapter. Use returned logical addresses, not PFNs.
+4. For both existing serialized MAM and MTT transfers, obtain a complete
+   DMA mapping of the requested data extent. Review existing explicit v3
+   MapTransferEx/FlushAdapterBuffersEx staging and DmaLayout encoder for
+   selective reuse; compare classic GetScatterGatherList/PutScatterGatherList
+   only if it yields a simpler verified ownership contract. Do not introduce
+   two competing active backends. Choose DDI pairing and IRQL/ownership
+   model before implementation. Validate all segment lengths, full address
+   ranges, alignment, page chains and exact coverage. Do not silently
+   split a board command or assume map-register capacity.
+5. Keep existing acquisition/control ABI, MAM/MTT programming and normal
+   IRQ/event sequencing. Replace only the memory preparation/publication
+   and necessary safe ownership/completion boundaries. Require proven DMA
+   completion/visibility before mapping release or success to user mode.
+   On uncertain active DMA, retain resources and close admission; PnP and
+   file/process lifetime must cover all owned buffers. Existing normal IRQ
+   observation alone is not independently proven physical idle.
+6. Offline tests: high CPU PFNs with valid 32-bit device mappings, high
+   descriptor address rejection, fragmented/multi-MDL coverage, 4 KiB
+   boundaries, trailer preservation, map failure, cleanup/error propagation,
+   capacity, reuse and ownership. Only after owner approves exact scope and
+   live safety preflight, compare candidate at 2 GiB to accepted baseline,
+   then 8 GiB. Require actual known-signal waveforms and controls, repeated
+   acquisition, no abnormal relays, both MAM/MTT and no memory/descriptor
+   failures. No automated fault injection on production scope.
+
+A permanently allocated common data/bounce buffer is an alternative if
+complete SG mapping is demonstrably impractical, but incurs allocation
+and copy overhead (registration cap 96 MiB), requires same DMA/lifetime
+guarantees and is not the selected parallel fallback. Merely allocating
+descriptor pages below 4 GiB leaves arbitrary user data pages unresolved.
+
+References:
+- https://learn.microsoft.com/en-us/windows-hardware/drivers/kernel/performing-dma-in-64-bit-windows
+- https://learn.microsoft.com/en-us/windows-hardware/drivers/kernel/using-scatter-gather-dma
+- https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nf-wdm-iogetdmaadapter
+- https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nc-wdm-pallocate_common_buffer
+
+Open: exact oem100 source provenance, current installed image identity,
+exact failing address/NTSTATUS in oem100 at 8 GiB, board normal completion
+ordering and resource-lifetime review. No implementation/build/install
+performed. Individual owner authorization remains required.
+
+## M0 provenance review (2026-12-01)
+
+The owner authorized only the >4 GiB RAM/DMA compatibility workstream,
+with source selection and architecture review before implementation and
+separate live-test approval. No other workstream is reopened.
+
+GitHub comparisons establish the following source interval:
+
+- `27fcb8c50ed7fb6a8dedc82800ffe382da17f689` to
+  `2f21a53d92ca283c42e322f2fc661c67a986e855`: 26 commits, only
+  Acquisition.c (+54), Ioctl.c (+39) and LecS65Drv.h (+9) change under
+  driver/; no include/ or build-script changes.
+- `1c914c377a1eb34fecb638d8955eb69e183dae6d` (22:48:14 UTC,
+  September 29) to `2f21a53d92ca283c42e322f2fc661c67a986e855`
+  (22:50:34 UTC): seven commits, documentation only.
+- Candidate to `db80aea860be5dffc57d6964ed3d88dd8d5ae95b`
+  (22:57:17 UTC): eight commits, documentation only. This brackets
+  the reported 22:54 UTC oem100 package build.
+- The CFDC2400 investigation at db80aea8 records the owner's successful
+  real-PCI zero-mask call at the newly implemented IOCTL. The original
+  full build/sign/install transcript is explicitly absent.
+- The candidate scripts/build-driver.ps1 does not record a Git revision,
+  dirty-tree state or source-to-binary manifest.
+
+Thus the tracked driver/include/build inputs are unchanged throughout
+the immediate build window, and the historical positive test corroborates
+the presence of CFDC2400. Recommend 2f21a53d as the best-supported oem100
+source base, subject to owner acceptance of the residual uncertainty:
+no cryptographic source-to-binary proof, local uncommitted inputs not
+excluded, independent installed-image hash still pending. No claim of
+an exact Git tree-object SHA from the compare endpoint. Preserve all
+historical refs. Defer creation of the source branch and code changes
+until that decision; do not spend disproportionate time on provenance.
+
+## M1 initial DDI and reuse decision (2026-12-01)
+
+Prefer a single explicit WDM v3 MapTransferEx/FlushAdapterBuffersEx
+backend, selectively derived from recovery reference
+8de907821a2e8b81f79b9c4ebfd3025ca55b9296. This is a proposed choice,
+not a completed integration or a finding about the cause of prior
+waveform/relay failures.
+
+- Microsoft documents classic GetScatterGatherList/PutScatterGatherList
+  as supporting MDL chains within available map-register capacity and
+  flushing on Put. It is valid but introduces a callback allocation
+  model into the current serialized paths.
+- Synchronous GetScatterGatherListEx documents FreeAdapterObject release,
+  but does not explicitly establish data copyback in this exact usage.
+  The explicit v3 pair provides a documented map-register handle and
+  flush contract. No claim that the older path necessarily corrupted data.
+- AllocateAdapterChannelEx with DMA_SYNCHRONOUS_CALLBACK and no callback
+  requires DISPATCH_LEVEL, fails rather than waiting if resources are
+  unavailable, and yields the map-register handle. MapTransferEx and
+  FlushAdapterBuffersEx allow IRQL <= DISPATCH_LEVEL. The latter must
+  follow every successful mapping before resource release, and must
+  not run prematurely while the device is active.
+- Use the real PDO at START, version 3 bus-master SG adapter with
+  DmaAddressWidth=32, common-buffer logical base and full-range validation.
+  GetDmaTransferInfo must be checked against the returned capacity;
+  MaximumLength is not a map-register guarantee. No split board command
+  or silent alternate backend to handle an insufficient mapping.
+- Candidate DmaLayout.c at 5fe3c025 (blob
+  5f0f0b66eb907337cedc2f13683753253ec1cb67) validates extent, alignment,
+  page splits, link slots, range and total bytes. Reuse subject to
+  focused tests including terminator boundaries and hardware semantics.
+- DmaAdapterStage.c at 8de90782 (blob
+  06e7c897b6cd44132ef62379ba701d49ed3168d4) requires the explicit
+  mapping DDIs; the earlier version instead required GetScatterGatherListEx.
+- DmaSyncStage.c at 8de90782 (blob
+  6d5c3d5f9840339bda57a0784ad0b7ad2704d887) already implements the
+  explicit map/flush path: allocation and mapping at lines 430-535;
+  flush before free at 178-212; possible-launch/completion-qualified
+  release at 580-690. Prefer this code over the earlier standalone
+  DmaV3Transfer.c (which is not present at 8de90782).
+  The earlier standalone version can lose ownership on successful
+  allocation with a NULL handle and discard cleanup state on some
+  failures; the newer stage explicitly owns a successful allocation.
+  Neither variant is approved for wholesale import. Review zero-register
+  and NULL-handle contracts, error preservation, pre-launch flush and
+  copyback effects, MDL ownership, all cancellation/teardown paths and
+  lock order. No assertion that CompletionObserved proves hardware idle.
+- Preserve the exact oem100 MAM DataBytes/requestedBytes equality and
+  DWORD count; MTT also programs the registered descriptor extent.
+  Registration can retain the full locked MDL chain and public token
+  without reserving map registers for all registered buffers forever.
+  Map the complete historical data extent for the actual serialized
+  transfer, excluding the existing four-byte registration trailer.
+  Preserve normal command, control, response and interrupt sequencing.
+- A hardware completion indication that actually qualifies mapping
+  retirement for both MAM and MTT remains a safety gate. Inspect the
+  existing status/interrupt evidence and do not equate event or software
+  generation alone with physical DMA idle. On uncertain activity retain
+  resources and close admission; no new MMIO sequence or live probe
+  without owner approval. Do not silently turn a normal interrupt into
+  permission to release an unqualified mapping.
+
+Official DDI references:
+- https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nc-wdm-pget_scatter_gather_list
+- https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nc-wdm-pput_scatter_gather_list
+- https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nc-wdm-pget_scatter_gather_list_ex
+- https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nc-wdm-pallocate_adapter_channel_ex
+- https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nc-wdm-pget_dma_transfer_info
+- https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nc-wdm-pmap_transfer_ex
+- https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nc-wdm-pflush_adapter_buffers_ex
+
+Status: M0 source recommendation ready for owner decision; M1 initial
+backend preference and reuse review recorded, completion and resource
+capacity qualification open. No source modification, build, CI run,
+hardware access, RAM change or installation performed in this review.
+
+
+## Active owner authorization (2026-12-01)
+
+The owner accepts `2f21a53d92ca283c42e322f2fc661c67a986e855` as the best-supported oem100 source baseline despite unresolved cryptographic provenance. Active source branch: `feature/oem100-ram-dma32`. The owner authorizes M1 review and the bounded >4 GiB DMA implementation and offline tests only; all functional preservation, DMA safety and stop criteria remain binding. No installation or hardware test without separate approval. This supersedes older pending source-selection and scope-approval statements, not safety gates. See `docs/oem100-ram-dma-compatibility.md` for current technical decisions.
+
+
+## Accepted baseline and staged M2 encoder (2026-12-01)
+
+The owner accepted source pin 2f21a53d and the bounded implementation.
+Branch feature/oem100-ram-dma32 was created directly at that SHA; the
+five mandatory documents were transferred before any source changes
+(documentation head 8be80148e79b5c96b616c42423ac2d1941c0f74f). The
+GitHub compare confirmed zero driver/include/build changes at that point.
+
+The first implementation increment is the standalone hardware-independent
+DmaLayout encoder, not yet linked or called by the kernel driver.
+Reused the recovery encoder with one source-backed compatibility change:
+September Acquisition.c:116-255 emits a page link in slot 511 only while
+more data remains, and permits the final {0,0} in slot 511. The recovery
+encoder unnecessarily forced the terminator onto another page. Restore
+September termination semantics and keep all mapped address, alignment,
+capacity and exact coverage checks. Never publish a partial failed table.
+The caller must validate mapping ownership and order; this encoder alone
+does not validate physical page mappings or perform DMA.
+
+- Source blob: f3265a59ea6a882c626ee58644fe1a80eab73148.
+- Header blob: 2e4dff129f8856c103e27d290790eb77fa59c85a.
+- Test blob: 942e13752c0b1f57ce306c2dc6c64dca9f19f6e0.
+- Tests: 17/17 PASS on local GCC 14.2 with -Wall -Wextra -Werror
+  -pedantic, AddressSanitizer and UndefinedBehaviorSanitizer. All three
+  tested files were verified against their GitHub blob IDs.
+- GitHub Actions run 46702864956 at 5fe3e66f4c219b007077f24b15f89d5cc7caa4d4:
+  Linux and Windows MSVC jobs both SUCCESS; both job logs independently
+  confirm 17/17 PASS. The Windows job compiles portable C only; no WDK
+  driver build, no real Windows DMA adapter or hardware test.
+- Added cases for a terminal zero in slot 511, continuation when additional
+  data remains, last valid 32-bit dword/table page, synthetic fragmented
+  SG order, excess four bytes, and exact 96 MiB encoding within the
+  historical 0x33000-byte table. This 96 MiB test is descriptor capacity,
+  not proof of HAL map-register capacity or supported hardware launch size.
+
+## M1 completion and integration boundary (2026-12-01)
+
+The current source review confirms an additional concrete obstacle to
+connecting the new per-request mapping lifetime directly to the September
+wait event:
+
+- Baseline Acquisition.c:503-672 reads physical INTST and acknowledges
+  bit 0; the DPC at 674+ consumes the common pending bitmap and signals
+  CurrentTransfer. CFDC2400's existing software pending-dispatch helper
+  can also supply bit 0 to the same DPC. The wait event is therefore not
+  independent physical DMA completion evidence.
+- Baseline MTT and MAM wait and mask cleanup at Ioctl.c:1780-1900 and
+  3600-3696 do not establish an independent hardware-idle predicate.
+  MAM already reads IIMST and ERRS after the wait; MTT does not share
+  that exact postlude. Do not copy MAM register operations into MTT.
+- The existing later evidence document dma-lifetime-and-timeout.md at
+  5fe3c025 (lines 15-74 and 84-104) distinguishes the empirically tested
+  matching physical IRQ/DPC/wait/cleanup normal-compatibility boundary
+  from an independent PCI-idle guarantee. The historical Batch 23
+  transfer did not retain destination data, and Batch 37's counts did
+  not qualify waveforms. The earlier abort/bus-idle audit found no
+  verified board stop/abort protocol.
+- Generic PCI ordering evidence: Linux kernel PCI MSI guide explains
+  that an INTx interrupt alone can arrive ahead of posted DMA data, and
+  a read from the interrupting device provides ordering for preceding
+  writes under the applicable PCI transaction-ordering rules:
+  https://docs.kernel.org/6.4/PCI/msi-howto.html .
+  September already reads INTST at ISR entry. This may support the
+  normal-path ordering argument; it does not establish that WR6k bit 0
+  is terminal for both producers, that no new transactions follow, or
+  that timeout/STOP/REMOVE is safe. Do not add speculative reads/writes.
+- Microsoft confirms that MapTransferEx may return a partial mapping;
+  a successful mapping requires a corresponding FlushAdapterBuffersEx,
+  and early flush while DMA is active can cancel or cause undefined
+  behavior. Synchronous AllocateAdapterChannelEx and
+  FreeAdapterObject(DeallocateObject) are a documented pair. A v3
+  DEVICE_DESCRIPTION uses DmaAddressWidth=32, not Dma32BitAddresses;
+  the returned DMA_ADAPTER.Version is not the operations-table version.
+  AllocateCommonBuffer must run at PASSIVE_LEVEL; its CacheEnabled
+  argument is ignored on x64, so FALSE does not imply uncached memory.
+  Do not assume MaximumLength guarantees map-register capacity.
+- References:
+  https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nc-wdm-pmap_transfer_ex
+  https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nc-wdm-pflush_adapter_buffers_ex
+  https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nc-wdm-pallocate_adapter_channel_ex
+  https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nc-wdm-pfree_adapter_object
+  https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nc-wdm-pallocate_common_buffer
+  https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nf-wdm-iogetdmaadapter
+  https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/ns-wdm-_device_description
+
+Continue offline with the explicit map/flush adapter and mapping-owner
+dependency audit, narrowly separated physical completion ownership and
+resource lifetime, preserving the legacy event ABI and MMIO sequence.
+Before authorizing release of active mappings, resolve the device-specific
+normal-completion premise or present a concrete bounded compatibility
+decision to the owner; never substitute a software event, artificial
+delay, successful flush or IRQ mask for that premise. No import of
+the November acquisition executor or launch budget. Do not treat
+quarantine on every normal transfer as a functional implementation.
+No source change to Acquisition.c, Ioctl.c, Device.c, Driver.c,
+LecS65Drv.h or the driver build project has been made in this increment.
+No full driver candidate or installation is authorized by this record.
+
+
+## Staged adapter and explicit mapping owner (2026-12-01)
+
+The second M2 increment selectively stages DmaAdapterStage.c/.h and
+DmaSyncStage.c/.h from recovery commit 8de907821a2e8b81f79b9c4ebfd3025ca55b9296,
+with focused tests isolated from DmaPnpStage and the experimental executor.
+No change to the original driver project or active acquisition paths.
+
+Changes against the reuse reference:
+- Obtain the actual requested map-register count from GetDmaTransferInfo
+  rather than rejecting requests based on a CPU page-span estimate.
+  Reject insufficient reported capacity before channel allocation.
+  The conservative zero-register and NULL-handle rejection remains;
+  actual adapter behavior must be checked before live qualification.
+  No board-command splitting, new launch budget or PFN fallback.
+- The mapped-list capacity calculation now permits the final zero descriptor
+  in slot 511, matching the September encoder. A link remains necessary
+  when additional data follows.
+- LecSgSyncReleaseCompleted requires an explicit RetirementQualified
+  argument in addition to the existing possible-GO and completion state.
+  FALSE rejects release without flushing or freeing. The future parent
+  must quarantine uncertainty; TRUE in the fake test is not a hardware
+  completion proof. No active caller supplies this argument yet.
+- Preserve synchronous channel allocation, per-adapter serialization,
+  exact SG coverage/range checks, partial-map rejection, matching
+  FlushAdapterBuffersEx before FreeAdapterObject, and quarantine on flush
+  failure. Parent ownership of the locked MDLs and one context per physical
+  PDO remain prerequisites; the standalone owner does not establish these.
+- The historical test file was reduced to adapter/mapping-only cases.
+  Added partial mapping with exact returned flush length, terminal-slot
+  coverage, separately qualified completion release and failed-flush
+  retention tests. Mock tests do not exercise actual HAL cache/bounce
+  behavior or real kernel IRQL.
+
+CI commit b7929d29b58b1146f8719ad9397d170f5e17f3d1, run:
+https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/actions/runs/46706002669
+All three jobs SUCCESS; job logs confirm mapping-windows 89/89 PASS,
+layout-linux 17/17 PASS and layout-windows 17/17 PASS (106 distinct
+test cases, 123 executions). Native MSVC host tests use fake WDM DDIs;
+no WDK kernel build or hardware qualification has occurred.
+
+Next integration boundary: audit and integrate minimal file/process,
+PnP/rundown and physical ISR completion ownership against the accepted
+September functions. Establish the device-specific retirement premise
+before connecting a live map/flush path. Review malformed HAL returned
+lengths, pre-launch flush copyback effects, real map-register capacity,
+and the parent lifetime/lock contract. Do not copy the experimental
+executor or treat successful mock retirement as hardware-idle evidence.
+No new SYS package, installation or hardware test.
+
+## Integrated September path and first kernel compile (2026-12-01)
+
+Implementation commits:
+- 6bcdddc77adac74991b170d0169ebe6c0640189a: actual integration.
+- 2322fa82f6362d6be07e980d49bc3fcdb47a1c0b: IRQ publication and WDK CI.
+- bc9c7ff0f1cadcba6ea84d2398592d345fbd5eaa: Release linker correction and native/source tests.
+- fff68012523956c06395544dfda9e18b1ec5f205: surprise quarantine, final status logging and warning correction.
+
+Concrete defects and changes relative to the accepted September pin:
+- Acquisition.c CFDC2124 no longer derives SGTA or data descriptors from
+  CPU PFNs. It owns the same process registration, data extent (four-byte
+  trailer excluded), MDL chain and dword count. Descriptor allocation and
+  mapping move to the serialized MAM/MTT request. Capacity failures are
+  now detected before acquisition setup rather than during registration.
+- DmaRuntime.c owns one v3 adapter and one 0x33000-byte DMA common table
+  per started device, plus a bounded scratch SG copy and segment array.
+  The existing TransferMutex spans map, encoding, GO, completion and
+  flush/free. Actual returned map-register capacity is respected without
+  splitting the legacy hardware request or imposing a launch budget.
+- Ioctl.c MAM and MTT call prepare before the first acquisition MMIO.
+  Existing GPIO, MAMDAT/PGO/SEQ, SGTA, IIMTC, INTEN, IIMCL, GO values,
+  five-second wait and ordinary MAM IIMST/ERRS postlude remain in the
+  same order. Only IIMCL=1 and the original GO write are moved into
+  an ISR-synchronized callback. No new board register write/read is
+  introduced by the mapped acquisition path. Preserve normal return
+  shape and MTT's registered-extent/LaunchUnits distinction. The final
+  logged NTSTATUS includes DMA flush outcome.
+- The reused DmaCompletion tracker separates physical ISR observation
+  from software pending bits. Publish the physical marker after the
+  original IRQ acknowledgement. DPC consumes the matching marker under
+  the selection lock and signals the existing transfer event. CFDC2400's
+  non-DMA events remain unchanged; software bit 0 alone cannot satisfy
+  the internal mapped DMA wait. This is a deliberate safety change, not
+  a new debug ABI or a software-injected completion test.
+- On possible GO with failed wait, cleanup, matching physical evidence
+  or flush, keep the transfer's pinned MDLs, map-register ownership,
+  PDO reference, common table and runtime allocation. Close further
+  DMA/IOCTL admission. Successful map returning a zero or overreported
+  extent also quarantines without an invalid flush. Valid partial mapping
+  is flushed for its returned extent and rejected before GO.
+- Driver.c/Device.c add remove-lock lifetime and synchronous IOCTL rundown
+  before STOP/REMOVE, disconnect and DPC rundown before freeing, and
+  early quarantine request on surprise notification. Retained DMA
+  resources survive FDO deletion; a latch blocks START before board
+  startup MMIO within the loaded driver image. This is not a verified
+  hardware reset/abort or a guarantee across image unload/reload.
+  No resume requalification is implemented: a device power-down closes
+  admission until a new qualified START. This intentional fail-closed
+  boundary may affect suspend/resume and is not part of the D0 functional
+  test. The process-close semantics and unrelated register/command paths
+  are otherwise retained. Concurrent already-admitted non-DMA accesses,
+  power/PnP behavior and actual HAL IRQL/cache effects remain unqualified.
+  CFDC2190's existing ERRM/INTEN update is serialized with TransferMutex
+  to avoid racing the acquisition-owned bit-0 update; values unchanged.
+
+Offline validation at bc9c7ff:
+- WDK CI run 46716842790: Release x64 compile/link PASS for both
+  normal retirement policy=0 and policy=1. Microsoft WDK NuGet
+  10.0.28000.2526, SDK shared headers 10.0.28000.1721, MSVC 14.44,
+  installed MSBuild SDK 10.0.26100.0. Initial Release build failed at
+  LNK1295 (/MANIFEST with /DRIVER); disable GenerateManifest, as the
+  September Debug configuration already does. Two C4701/C4703 ERRM
+  warnings in bc9c7ff are addressed by explicit pointer initialization
+  at fff6801; verify the new build independently.
+- Host/source CI run 46716842888: mapping 94/94, layout 17/17 on
+  Linux and Windows, completion 39/39, deterministic interleavings
+  2/2 and 5000/5000 race iterations, source checks PASS.
+- Current integration revision fff6801: host/source CI run 46717396790
+  has all five jobs SUCCESS. WDK CI run 46717396846 is the authoritative compile review for that exact
+  revision. Both Release x64 policy modes PASS with 0 warnings and 0 errors.
+  The CI job log records the unsigned review-only SYS outputs:
+  policy 0, 63,488 bytes, SHA-256
+  44CD891BA2B2F61A4FF72BA689C990494AC85183A33C50923A6630B56E868F6B;
+  policy 1, 64,512 bytes, SHA-256
+  D199192161D921934AAB29E04F88B35422F2E0BE5FF3A6C776A6953F078DB46D.
+  Host logs confirm 94/94 mapping, 17/17 layout on both platforms,
+  39/39 completion, 2/2 interleavings, 5000/5000 race iterations and
+  all four source-check groups PASS. No package is published or signed.
+
+### Explicit pre-functional-test decision
+
+The build property LecDmaNormalRetirement defaults to 0; both modes are
+compiled in CI, but default runtime rejects the MAM/MTT mapping before
+acquisition MMIO. No PFN fallback. Mode=1 is a compile-review configuration,
+not an approved or published installation package.
+
+The precise bounded normal-path compatibility premise proposed for owner
+review is: an enabled physical INTST bit 0 observed after synchronized
+GO for the selected generation, existing ISR acknowledgement including
+the device register read, matching DPC/event delivery, exact successful
+wait, successful existing interrupt-mask cleanup and applicable original
+postlude qualify the normal DMA completion for MapTransferEx/FlushAdapterBuffersEx
+retirement. This is supported by September functional history and the
+later bounded WDM-v3 normal-path evidence, not by an independent board
+contract proving producer stop or retirement of every PCI transaction.
+A late physical IRQ cannot carry the software generation. A timeout,
+uncertain cleanup, surprise, mismatch or failed flush is never allowed
+to qualify retirement. No guessed abort or forced fault test.
+
+Before producing the first functional candidate, obtain the owner's
+explicit acceptance of that bounded premise. Preserve the exact oem100
+archive and independently verify the running 2 GiB baseline. Prepare one
+versioned, hash-pinned test package, no install without separate approval.
+First physical regression is normal stable-D0 XStream at 2 GiB, known
+stimulus and ordinary controls, stop at any unexpected relay, waveform,
+DMA, trigger or startup behavior. No suspend/rebind/reset experiment or
+forced DMA fault. Use the same candidate SYS with 8 GiB only after
+the owner's 2 GiB functional PASS and separate 8 GiB approval. Return
+to the exact baseline package if practical regression fails. Mock/compile
+success is not a board-level retirement or 8 GiB compatibility proof.
+
+Open limitations: real HAL map-register capacity and zero-register/NULL
+handle behavior, prelaunch bounce copyback on rejected mapping, exact
+source-to-oem100 binary provenance, normal MAM/MTT device completion
+premise, real PnP/power/concurrent-IOCTL behavior and waveform integrity.
+
+## Candidate 1 preparation authorization (2026-12-01)
+
+The owner explicitly accepts the documented normal physical DMA retirement
+premise as a bounded compatibility assumption, and authorizes preparation
+of the first functional 2 GiB candidate only. No installation or hardware
+tests are authorized. Do not equate this acceptance with hardware-idle proof.
+
+Freeze driver revision fff68012523956c06395544dfda9e18b1ec5f205. CI
+builds the exact validated driver and build sources (checked by diff),
+Release x64, normal retirement policy 1, using the existing WDK review
+build. Candidate INF only receives fixed DriverVer=12/01/2026,0.2026.1201.1.
+No driver implementation, ABI, certificate trust, BCD or hardware changes.
+Publish the unsigned SYS/INF plus SHA-256 manifest as a CI artifact;
+the prior review SYS was not retained and its hash is not substituted.
+Use the actual successful run manifest hash as the independent pin.
+
+Local preparation uses scripts/prepare-oem100-candidate1.ps1. It checks
+the manifest and file hashes, 2 GiB installed RAM, present PnP package
+oem100.inf / 0.2026.930.54, installed SYS and published INF, Driver Store
+package hashes, and the exact private archive. It copies the immutable
+reference into a separate rollback folder and uses only the existing
+DBB8F215BE00ACA1D6F7D258773DBE8748387D90 certificate and existing
+trust. Sign only candidate copies, generate and sign their catalog,
+verify signatures and catalog membership, and record final signed hashes
+separately. No new certificate, trust changes, package staging, PnP
+restart, driver removal or test. Missing prerequisites stop preparation.
+
+Rollback plan for a future separately approved test: preserve oem100 in
+Driver Store and both original archive and verified rollback copy. If the
+candidate regresses, stop XStream and do not restart/rebind the device
+while DMA ownership is uncertain. Use controlled shutdown/cold restart as
+appropriate to return to a known hardware state before selecting the
+exact old package. Windows driver ranking may keep the newer candidate;
+use Device Manager's explicit driver selection (Have Disk, verified
+rollback INF) rather than assuming pnputil /install downgrades. Never
+delete the reference package. Reverify installed version, INF, SYS hash,
+PnP state and normal operation before further work. A fresh rollback
+approval/execution plan is required; this is not an executable live action
+or proof that a software reset safely drains the board.
+
+
+### Frozen unsigned candidate identity
+
+Packaging commit afd38f2bff784cf69e34dc7e497f6b01493a48af; driver
+source unchanged from fff68012523956c06395544dfda9e18b1ec5f205.
+CI run 46752263459 / job 143018304627 SUCCESS: both build policies
+compiled and linked with zero warnings and zero errors. Candidate is
+the 64,512-byte policy-1 SYS. Build log hash equals package SYS hash.
+Artifact 15541934770 (oem100-candidate1-unsigned.zip), 35,019 bytes,
+not expired at verification, expires 2026-12-31 21:45:46 UTC:
+https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/actions/runs/46752263459/artifacts/15541934770
+
+SHA-256:
+- Archive: 46120EE0EBBFD319BE109681F920A8CB52BD47C5258ED7246A9DFD1D4C8DFD09
+- Manifest: CE82952F948FAA9A5C3702D8F95EB4533F7DD24BBF0E3C951AB25B60D7DF7EBB
+- Unsigned SYS: F9B8D1CD69ED96AF677CE32BCA392CFA97A128FD467D29AB147C451ADE751321
+- INF: 112151E12272A4C2ABA9E9CF60930AE9C9277715CD7CFA6F9BA4B9336C017C6C
+
+Artifact digest was read independently from the GitHub Actions artifact
+metadata; per-file hashes are from the CI job log. Archive bytes have not
+been downloaded or independently rehashed here. The local preparation
+script at d3e9aae936a47ff69434261e42a32a13319f7f00 validates the pinned
+manifest and file hashes before using the existing local signing key.
+The local preparation script has not been executed against the actual
+scope; no signed hashes, local baseline verification, installation or
+hardware test yet. Retain the exact downloaded artifact locally rather
+than rebuild after expiration; a fresh build can have a different hash.
+
+### Permanent test-only pre-release
+
+The owner requested permanent, explicitly labeled test candidates. Publication
+run 46757137364 retrieved the original CI ZIP, independently verified its
+SHA-256 and all three contained files, and uploaded the unmodified archive.
+GitHub release metadata confirms prerelease=true, draft=false, not Latest;
+asset digest matches the original CI archive. No rebuild or signing.
+Tag test-oem100-ram-dma32-0.2026.1201.1 targets the validated driver revision fff6801.
+Release: https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/releases/tag/test-oem100-ram-dma32-0.2026.1201.1
+Direct download: https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/releases/download/test-oem100-ram-dma32-0.2026.1201.1/oem100-candidate1-unsigned.zip
+Local compilation is possible, but any locally rebuilt SYS is a different
+binary identity until independently hashed and recorded. Prefer the frozen
+artifact for candidate 1, with local signing and baseline verification only.
+
+
+### Local preparation PASS (owner console evidence)
+
+The owner supplied the complete successful preparation transcript. ZIP
+SHA-256 PASS, 2147483648 bytes installed RAM, exactly one healthy LeCroy
+PCI binding to oem100.inf / 0.2026.930.54, installed SYS and published INF
+hash checks PASS, Driver Store and private archive checks PASS. The
+script copied and checked all three rollback files before signing.
+The result explicitly records installation_performed=false.
+
+Candidate 1, source fff68012523956c06395544dfda9e18b1ec5f205,
+CI run 46752263459 attempt 1, version 0.2026.1201.1, manifest SHA-256
+CE82952F948FAA9A5C3702D8F95EB4533F7DD24BBF0E3C951AB25B60D7DF7EBB.
+Existing signer CN=LecS65 x64 Test, thumbprint
+DBB8F215BE00ACA1D6F7D258773DBE8748387D90. Inf2Cat reports zero
+errors/warnings. SignTool /pa verification of SYS and CAT and catalog
+membership of SYS and INF all succeeded. Signatures are not timestamped;
+certificate expires September 25, 2027. This is local test signing,
+not WHQL or kernel-load qualification.
+
+Final signed package SHA-256 (full file hashes from preparation JSON,
+not Authenticode content hashes):
+- SYS: 048B76AD012E0E9F4F4410B7FB76BA0ABE5FC618015767210FEA09078D5DA1A6
+- INF: 112151E12272A4C2ABA9E9CF60930AE9C9277715CD7CFA6F9BA4B9336C017C6C
+- CAT: 53226B08025DBA7C2DF1239143153A80C413723382BA08954EDA828FDDEC2C62
+
+Local directory: %USERPROFILE%/Lecroy-candidate1-prepared, with
+candidate1-signed, rollback-oem100 and preparation-result.json.
+Preserve these exact files. Do not rebuild or resign between the
+2 GiB and subsequent separately authorized 8 GiB test.
+The public release remains unsigned. The signed local package and
+reference archive are not published.
+
+Preparation is complete; installation and functional testing remain
+NOT AUTHORIZED. Before installation, confirm the normal stable-D0
+test conditions, current PnP/RAM/hash state, no active XStream acquisition
+and the agreed recovery plan. Do not delete the baseline package.
+Owner acceptance of the bounded normal retirement premise does not
+constitute installation approval or hardware completion proof.
+
+
+### M4 owner authorization and execution boundary
+
+The owner explicitly authorizes installation of the prepared, signed
+candidate 1 (version 0.2026.1201.1) and normal functional testing with
+the existing 2 GiB configuration. Preserve oem100; no RAM change, no
+8 GiB test, no forced fault or unrelated hardware experiment.
+
+Before installation, record a known-signal reference with the existing
+oem100 and matching ordinary XStream settings, then stop acquisition
+and close XStream normally. Recheck all three signed candidate hashes,
+all three rollback hashes, current healthy PCI binding, installed
+reference SYS and published INF, RAM, existing test-signing state and
+inactive Driver Verifier. Do not modify BCD, verifier or certificate
+trust. Do not use the historical build-test-install or build-sign-load
+script: those can delete or restart device packages.
+
+One normal pnputil /add-driver <candidate INF> /install operation is
+authorized, without deleting any package, forced device restart,
+disable/enable or automatic fallback. Normal Windows installation
+may rebind the device. Inspect exit status and binding; stop on
+unexpected selection or failure. A successful command is not proof
+of active image identity. Use a normal cold boot with no ongoing
+acquisition if required, and verify current PnP binding, version,
+installed SYS SHA-256 and retained oem100 before starting the
+functional check. No automatic reboot or start of XStream by script.
+
+Normal stable-D0 checks: XStream startup, known-signal waveform
+amplitude/frequency/shape/time alignment at the same settings as
+the owner's reference, repeated acquisitions, ordinary trigger and
+channel/timebase controls, normal relays. Compare measured reference
+values using identical measurement settings and applicable instrument
+tolerances; do not invent absolute signal values. Stop immediately on
+unexpected relay cycling, errors, abnormal waveform or DMA uncertainty.
+Preserve logs. No repeated restart or rebind after possible uncertain
+DMA ownership. Recovery remains the exact verified oem100 package
+after controlled hardware quiescence/cold boot and explicit selection
+as documented above. A rollback operation is not performed here.
+M4 result pending; the owner must explicitly accept functional PASS
+before any separate authorization for 8 GiB.
+
+
+### M4 owner functional result (2026-12-01)
+
+The owner reports all eight normal functional regression checks PASS
+for candidate 1 with 2 GiB:
+- XStream starts without an error.
+- Known input signal is displayed correctly.
+- Repeated acquisitions work.
+- Trigger works.
+- Timebase is adjustable.
+- Vertical scale and offset work.
+- Coupling and channel switching work.
+- No unexpected relay switching.
+
+This is an owner-observed functional PASS, not a quantitative waveform
+measurement log or a comprehensive hardware DMA retirement qualification.
+The post-install pnputil transcript, current bound PnP INF/version,
+installed SYS full-file SHA-256 and reboot/load state were not provided.
+Do not infer the installed candidate identity from preparation alone.
+Before changing RAM, obtain passive post-install readback (2 GiB,
+healthy PCI device, candidate version 0.2026.1201.1, installed SYS
+048B76AD012E0E9F4F4410B7FB76BA0ABE5FC618015767210FEA09078D5DA1A6,
+preserved oem100 store and rollback package). Confirm a normal
+boot with the candidate if a reboot was required. If identity differs,
+the functional result cannot qualify candidate 1.
+
+No new source/build/signing change. M5 remains separately gated:
+after identity verification and explicit owner authorization, power
+down normally with acquisition stopped, install 8 GiB with power
+disconnected, boot normally and verify the same signed candidate
+identity before ordinary XStream regression. No new driver, forced
+fault, suspend/resume experiment or automatic recovery action.
+
+
+### Installation transcript and current 8 GiB identity readback
+
+The owner supplied the previously missing installation transcript.
+The 2 GiB preflight and all candidate/reference hashes passed; existing
+test-signing was confirmed, verifier flags 0 and no verified drivers.
+PnPUtil added and installed oem115.inf, exit code 0; device status OK,
+CM_PROB_NONE. No forced restart or package deletion. The installed SYS
+full-file hash matched candidate 1, but the immediate CIM signed-driver
+query still reported oem100.inf / 0.2026.930.54. This may reflect delayed
+metadata or pending activation; the transcript alone cannot prove which
+image was executing during the earlier 2 GiB functional test.
+Retain the owner-reported 8/8 functional result with that qualification.
+
+The subsequent owner readback shows two 4294967296-byte DIMMs (8 GiB
+installed), oem115.inf / 0.2026.1201.1 bound to the LeCroy device, and
+installed SYS SHA-256
+048B76AD012E0E9F4F4410B7FB76BA0ABE5FC618015767210FEA09078D5DA1A6,
+exactly the locally signed candidate. oem100.inf / 0.2026.930.54 is
+still retained in Driver Store. The owner recalled oem109, but the
+actual current readback identifies oem115, not oem109.
+The owner changed RAM before separate M5 approval; do not infer an
+8 GiB functional PASS or an active >4 GiB DMA allocation from this
+passive readback. No source, package, signing or configuration changes
+performed by this chat. No further installation required. Confirm
+healthy device state and normal boot, obtain separate approval for
+ordinary 8 GiB functional testing; use the same test checklist.
+
+
+### M5 owner authorization: ordinary 8 GiB functional test
+
+The owner explicitly authorizes normal functional testing with the
+already installed candidate 1, oem115.inf / 0.2026.1201.1, with 8 GiB
+installed. No driver changes. Retain the exact signed SYS SHA-256
+048B76AD012E0E9F4F4410B7FB76BA0ABE5FC618015767210FEA09078D5DA1A6
+and the existing oem100 rollback package. No rebuild, resigning,
+installation, forced device restart, power-state experiment or fault
+injection. Before XStream startup confirm healthy PnP status, running
+driver service and a normal boot after the RAM change. Use the same
+eight ordinary functional checks as M4, with known input signal and
+matching settings, including repeated acquisitions and normal trigger,
+timebase, vertical, coupling and channel controls. Include the
+previously failing ordinary timebase/segmented acquisition configuration
+if already known and normally available; do not guess register values
+or exercise undocumented interfaces. Stop on any abnormal relay
+cycling, startup error, waveform corruption or uncertain DMA completion.
+Record actual observations and any error messages. An owner functional
+PASS at 8 GiB would demonstrate practical compatibility in the tested
+configuration, not prove that the HAL actually mapped pages above
+4 GiB, establish universal DMA retirement, or resolve the earlier
+2 GiB loaded-image ambiguity. No functional result yet.
+
+
+### M5 functional FAIL: transfer size/timebase transition (2026-12-01)
+
+Owner reports XStream startup and initially correct known-signal acquisition
+with 8 GiB and oem115, followed by memory errors when changing timebase,
+"Unable to Arm the Board", partial recovery on XStream restart, then
+hardware communication errors. M5 FAIL; do not promote candidate 1.
+Earlier M4 owner PASS and its loaded-image qualification remain unchanged.
+
+Owner-provided XStreamDSO log (private, do not commit raw file) distinguishes
+historical September/November memory initialization and EEPROM errors from
+the current test. Current entries, using the log's own clock:
+- 23:54:35 startup, 23:54:51 DSO started.
+- 23:55:32 through 23:55:36: 79 handle-specific DataTransfer Failed
+  records, each paired with channel/MAM context. Handle 0x73, channel 0,
+  MAM 0: 64 failures; handle 0x7a, channel 0, MAM 1: 15 failures.
+  All request 3334144 bytes (0x32e000, 814 * 4096 bytes), start address 512.
+- 23:55:47: HardwareAccessPCI AAC read-write errors (Last Error 1),
+  acquisition stopped for communication problems, Unable to Arm the Board.
+- 23:56:18-20: unable to start acquisition, Arm board failed, unable to
+  stop within 50 ms; separate acquisition event log records the 50 ms wait
+  timeout at 23:56:20.
+- 23:57:53 startup, 23:58:07 DSO started, communication errors recur at
+  23:58:18-19.
+No new timestamped CAAcqDescBuilder::Init fatal or EEPROM error is present
+in the supplied December 1 test excerpt; owner-reported memory errors are
+not a captured kernel NTSTATUS. The 50 ms application wait is not the
+driver's five-second DMA wait. Do not equate Last Error 1 with a specific
+mapping or hardware cause. Data transfer failure precedes communication
+failure in the application log, not necessarily in the kernel.
+
+Frozen source review at fff6801:
+- Ioctl.c:3500-3536 checks legacy registered extent then invokes
+  LecDmaPrepareTransfer before acquisition setup writes.
+- DmaSyncStage.c:410-438 obtains GetDmaTransferInfo, rejects required map
+  registers above actual adapter capacity or zero/invalid SG metadata;
+  :459-493 allocates synchronously, maps and validates returned length
+  and list. A large request can fail before GO. 814 payload pages is not
+  the HAL register count (offset, MDL layout and mapping matter).
+- Descriptor table 0x33000 / 8 = 26112 slots; 3.18 MiB is below the
+  historical 96 MiB registration and separate 16 MiB MAM size limits.
+  No evidence the descriptor table is exhausted at this size.
+- DmaRuntime.c:139-191 mapping/encoder failures return their status;
+  :275-323 failed or uncertain retirement/flush retains ownership and
+  sets DmaUnknownActive through LecDmaRetainRuntime (:30-40).
+  Driver.c:248 onward closes IOCTL admission in that state; Ioctl.c
+  :3867-3874 returns DEVICE_NOT_READY before recording normal traces.
+  This can explain later unrelated control failures IF quarantine occurred;
+  no trace currently proves it. A simple capacity rejection alone does
+  not imply quarantine. Distinguish both from a real board/IRQ failure.
+
+Next step: preserve any already captured private DebugView or IOCTL trace
+from the failing interval. Do not restart acquisition, clear the trace
+ring, open the device for diagnostic IOCTLs after uncertain ownership,
+or force rebind/reset. If no existing trace survives, plan a focused
+diagnostic-only increment reporting first failure stage/status, request
+and registered length, HAL required/available map registers, allocation
+and MapTransferEx results, returned mapped length/SG summary, normal
+completion/flush outcome and quarantine transition. No raw PFNs or
+proprietary data in public logs. Review offline and obtain new approval
+before installing/reproducing. Preserve original September board command
+sequences and current candidate identity; no guessed capacity limit,
+timeout increase, forced abort, PFN fallback or new architecture.
+No code change or new hardware action performed for this analysis.
+
+
+### Diagnostic-only increment after failed 8 GiB regression
+
+The owner listed the trace-captures directory; its newest files date
+to September 29, not the December 1 failing run. This does not exclude
+existing captures in other directories. No current kernel status has
+been recovered.
+
+Commit 0fe524ceab41c5adfa8d1adad05d9528e41acea4 adds only trace statements
+to DmaSyncStage.c, DmaRuntime.c and Ioctl.c, plus a host-test-only trace
+stub. Removing the inserted lines marked DMA_DIAG reproduces each
+candidate-1 C source exactly (verified before commit). No register
+operations, transfer policy, resource limits, descriptor encoding,
+timeouts, completion qualification or quarantine decisions changed.
+Existing runtime trace infrastructure is used. Mapping info, allocation,
+mapped length and SG count, encoding slots, finish phase and flush/release
+status are logged for requests at least 3 MiB and relevant failures at
+any size. The 3 MiB predicate controls logging only, not DMA admission.
+Additional traces report legacy MAM extent mismatch and preparation
+failure. No raw PFNs or new addresses are logged by these statements.
+The existing general IOCTL trace may contain sensitive local data;
+keep raw captures private. Logging can affect timing; the build is
+diagnostic, not a fix. Small successful transfers do not get the new
+verbose mapping summary.
+
+Offline validation triggered: WDK run 46766254700 and host/source run
+46766254708. No signed package, installation or additional hardware
+reproduction. Candidate 1 remains frozen. Before a separately approved
+diagnostic reproduction, ensure a known cold-boot state and working
+private capture before XStream starts; stop at the first new error,
+do not reopen/rebind after possible uncertain DMA. A future candidate
+must be labeled diagnostic-only and independently hash-pinned.
+
+
+Offline validation completed successfully at 0fe524c: run 46766254708,
+all five jobs green, 94/94 mapping, 17/17 layout on Linux and Windows,
+39/39 completion, 2/2 interleavings, 5000/5000 race iterations, four
+source-check groups PASS. WDK run 46766254700 job 143067630764 compiled
+and linked both policy modes, zero errors and zero warnings. Unsigned
+review-only mode 1: 65536 bytes, SHA-256
+DD58063E06833B34DB7B3276526024C5FB6EEBBCA1199F2C0C60AA5C37B5F375.
+Mode 0: 64512 bytes, SHA-256
+3FBD5615F4B8C1ACA89BFF9184A7C12CA03E2B8A264F98F89E756EACB2148F1A.
+These are compile-review hashes, not a retained downloadable package.
+The existing candidate 1 release and installed driver are unchanged.
+No active test or actual DMA failure-stage observation yet.
+
+
+### Candidate 2 diagnostic-only package (2026-12-02)
+
+The owner requested proceeding with the diagnostic increment. The
+validated source 0fe524ceab41c5adfa8d1adad05d9528e41acea4 is frozen;
+no additional driver logic changes. Version 0.2026.1202.2, Release x64,
+normal retirement mode 1. Packaging commit f9f236f26aebca2339268db906d460dd91638ef1,
+CI run 46771713975 / job 143086653727 SUCCESS, zero errors and warnings
+in both modes. Actual mode-1 SYS 65536 bytes. Artifact 15552087856,
+35525 bytes, independently retrieved and verified in publication run
+46771978790 / job 143087572964. The original archive is published
+unchanged as a public diagnostic-only pre-release, not Latest.
+Release: https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/releases/tag/test-oem100-ram-dma32-0.2026.1202.2
+Direct download: https://github.com/Battlecake91/lecroy_wr6k_64bit_driver/releases/download/test-oem100-ram-dma32-0.2026.1202.2/oem100-candidate2-unsigned.zip
+
+SHA-256:
+- ZIP: 5BA9907CF3565809F3FF06BEFC47CFDB0C2721EB20A7E1FD611F716F24CB883A
+- Unsigned SYS: 85F6DA55469EA60B5F01419A4D84B459D2DF25F9172B76A04066C6EE83D95963
+- INF: 9953891DCBFCC57694496B9B383D257926D9FFD6AB3FBB40F800956997D0B0F4
+- Manifest: A110BBE527DEAF5A78CF94BAB6D8A1AD3E6205C2498EDB951DF6FE19D6DD258F
+
+Local preparation script scripts/prepare-oem100-candidate2.ps1 at
+f9f236f verifies the pinned manifest, expected 8 GiB configuration,
+current oem115/candidate 1 identity, all three preserved candidate-1
+files and the original oem100 rollback copy and store hashes. It
+creates a separate candidate2-prepared directory and signs copies
+with the existing certificate only, preserving both previous packages.
+No PnP, BCD, trust or hardware operations. Local preparation not yet
+executed; final signed hashes pending.
+
+After separately approved installation from a known cold-boot state,
+require healthy device binding, exact installed candidate-2 hash, and
+a working private DebugView kernel capture before normal XStream start.
+Use the previously known working DebugView CLI kernel capture mode
+(--kernel --no-win32) if available; do not assume an executable path.
+Capture from before XStream startup through the first failing ordinary
+timebase change. Stop at first new failure and preserve the original
+capture locally; share only the relevant diagnostic/status lines.
+No further retries or rebind after uncertain DMA. No installation or
+hardware reproduction performed for this package publication.

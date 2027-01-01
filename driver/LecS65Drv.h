@@ -1,12 +1,30 @@
 #pragma once
 
-#include <ntddk.h>
+#include <ntifs.h>
+#include <wdmsec.h>
 #include <stdint.h>
+#include "DmaCompletion.h"
+
+#ifndef LECS65_ENABLE_OEM100_NORMAL_RETIREMENT
+#define LECS65_ENABLE_OEM100_NORMAL_RETIREMENT 0
+#endif
+
+struct _LECS65_DMA_RUNTIME;
 
 #define LECS65_TAG '56SL'
 
 #define LECS65_DEVICE_NAME      L"\\Device\\ALADDINAcqDriver0"
 #define LECS65_DOS_DEVICE_NAME  L"\\DosDevices\\ALADDINAcqDriver0"
+
+/*
+ * SYSTEM and administrators have full access. The user logged on at the scope
+ * can read and write, which XStream needs. Nobody else can open the device.
+ * Keep this identical to the Security entry in LecS65AcqDrv.inf: that entry
+ * protects the interface path, this one the device name. Low-integrity processes
+ * of that user are handled by LecProtectFromLowIntegrity.
+ */
+#define LECS65_DEVICE_SDDL \
+    L"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;IU)"
 
 #define LECS65_BAR_COUNT 3
 #define LECS65_REGISTER_BAR_LENGTH 0x200
@@ -34,7 +52,8 @@
 #define LECS65_BAR1_JTAG_NUM   0x020
 #define LECS65_BAR1_JTAG_DATA  0x024
 #define LECS65_BAR1_JTAG_IN    0x028
-#define LECS65_TRANSFER_TIMEOUT_POLLS 5000
+#define LECS65_TRANSFER_TIMEOUT_POLLS 5000UL
+#define LECS65_TRANSFER_CLOSING_POLLS 64UL
 
 /* Recovered legacy IOCTLs used by the first bring-up build. */
 #define LECS65_IOCTL_CFDC2110          ((ULONG)0xCFDC2110)
@@ -46,6 +65,10 @@
 #define LECS65_IOCTL_CFDC2184          ((ULONG)0xCFDC2184)
 #define LECS65_IOCTL_00222400            ((ULONG)0x00222400)
 #define LECS65_IOCTL_DELAY_MILLISECONDS  ((ULONG)0x00222C00)
+/* The original multiplies milliseconds by 10000 in 32 bits. Its longest
+ * relative wait is therefore 2^31 units of 100 ns. */
+#define LECS65_MAX_LEGACY_WAIT_MS        214748UL
+#define LECS65_CLIENT_PAUSE_MS           30000UL
 #define LECS65_IOCTL_SET_FLAG_BYTE       ((ULONG)0x00222C04)
 #define LECS65_IOCTL_SET_TRACE_CONTROL   ((ULONG)0x00223000)
 #define LECS65_IOCTL_QUERY_BUFFER_A      ((ULONG)0x00223004)
@@ -90,17 +113,6 @@ typedef struct _LECS65_REG_READ_EXT {
     UCHAR Bar;
     ULONG Offset;
 } LECS65_REG_READ_EXT, *PLECS65_REG_READ_EXT;
-
-typedef struct _LECS65_REG_WRITE_LEGACY {
-    ULONG Offset;
-    ULONG Value;
-} LECS65_REG_WRITE_LEGACY, *PLECS65_REG_WRITE_LEGACY;
-
-typedef struct _LECS65_REG_WRITE_EXT {
-    UCHAR Bar;
-    ULONG Offset;
-    ULONG Value;
-} LECS65_REG_WRITE_EXT, *PLECS65_REG_WRITE_EXT;
 
 #pragma pack(pop)
 
@@ -198,12 +210,12 @@ typedef struct _LECS65_TRANSFER {
     LIST_ENTRY Link;
     ULONG Token;
     HANDLE OwnerProcessId;
+    PFILE_OBJECT OwnerFile; /* its last close releases the transfer */
     PVOID UserBuffer;
+    KPROCESSOR_MODE AccessMode;
     ULONG TotalBytes;
     ULONG DataBytes;
-    PMDL SourceMdlChain;
-    PVOID DescriptorBuffer;
-    PMDL DescriptorMdl;
+    PMDL SourceMdlChain; /* pinned pages, only while a request runs */
     ULONG DescriptorTablePhysical;
     ULONG TotalDwords;
     KEVENT CompletionEvent;
@@ -242,6 +254,26 @@ typedef struct _LECS65_DEVICE_EXTENSION {
     LIST_ENTRY TransferList;
     ULONG NextTransferToken;
     volatile PLECS65_TRANSFER CurrentTransfer;
+    struct _LECS65_DMA_RUNTIME* DmaRuntime;
+    LECS65_DMA_COMPLETION_TRACKER DmaCompletion;
+    KSPIN_LOCK DmaCompletionLock;
+    volatile LONG64 DmaActiveGeneration;
+    volatile LONG DmaUnknownActive;
+    volatile LONG DmaHardwareUnavailable;
+    IO_REMOVE_LOCK RemoveLock;
+    EX_RUNDOWN_REF IoRundown;
+    KMUTEX IoLifecycleMutex;
+    volatile LONG IoAdmissionOpen;
+    BOOLEAN IoRundownClosed;
+    KEVENT IoClosingEvent; /* set while admission is closed; ends legacy waits */
+
+    /* See Power.c. ResumePending is written under IoLifecycleMutex. */
+    BOOLEAN ResumePending; /* a power-down closed a working device */
+    ULONG ResumeInterruptMask;
+    PIRP SystemPowerIrp;
+    PIRP PowerUpIrp;
+    PIO_WORKITEM PowerUpWorkItem;
+    ULONG PowerUpRetries;
 
     PKINTERRUPT InterruptObject;
     ULONG InterruptVector;
@@ -266,6 +298,8 @@ typedef struct _LECS65_DEVICE_EXTENSION {
     PKEVENT LegacyEvent2;
     PKEVENT LegacyEvent3;
     PKEVENT LegacyEvent4;
+    PFILE_OBJECT LegacyClientFile; /* registered events 2 to 4; compared only */
+    BOOLEAN LegacyClientPaused; /* asked before sleep; under LegacyEventLock */
     UCHAR LegacyFlagByte;
     UCHAR ReservedLegacy;
     USHORT LegacyCommandPendingMask;
@@ -300,6 +334,8 @@ DRIVER_ADD_DEVICE LecS65AddDevice;
 
 _Dispatch_type_(IRP_MJ_CREATE)
 DRIVER_DISPATCH LecS65Create;
+_Dispatch_type_(IRP_MJ_CLEANUP)
+DRIVER_DISPATCH LecS65Cleanup;
 _Dispatch_type_(IRP_MJ_CLOSE)
 DRIVER_DISPATCH LecS65Close;
 _Dispatch_type_(IRP_MJ_DEVICE_CONTROL)
@@ -326,8 +362,16 @@ NTSTATUS LecHandleStartDevice(
     _In_ PCM_RESOURCE_LIST TranslatedResources
     );
 
+NTSTATUS LecRunLegacyStartupProbe(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
+NTSTATUS LecStartBoard(_In_ PLECS65_DEVICE_EXTENSION DevExt);
+/* After the startup probe, to bring the board back after a loss of power. */
+NTSTATUS LecRestoreHardwareState(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
+VOID LecPauseLegacyClient(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
+VOID LecSignalLegacyResume(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
+
 VOID LecDisableInterfaces(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
 VOID LecReleaseLegacyEvents(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
+VOID LecReleaseClientEvents(_Inout_ PLECS65_DEVICE_EXTENSION DevExt, _In_opt_ PFILE_OBJECT OwnerFile);
 
 NTSTATUS LecReadPciConfig(
     _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
@@ -335,6 +379,7 @@ NTSTATUS LecReadPciConfig(
 
 NTSTATUS LecConnectInterrupt(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
 VOID LecDisconnectInterrupt(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
+VOID LecMaskHardwareInterrupts(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
 BOOLEAN LecInterruptService(_In_ PKINTERRUPT Interrupt, _In_ PVOID Context);
 VOID LecInterruptDpc(
     _In_ PKDPC Dpc,
@@ -352,6 +397,7 @@ NTSTATUS LecInjectLegacyPendingAndDispatch(
 
 NTSTATUS LecRegisterTransfer(
     _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
+    _In_opt_ PFILE_OBJECT OwnerFile,
     _In_ PVOID UserBuffer,
     _In_ ULONG TotalBytes,
     _In_ KPROCESSOR_MODE AccessMode,
@@ -360,11 +406,33 @@ NTSTATUS LecUnregisterTransfer(
     _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
     _In_ ULONG Token,
     _In_ HANDLE OwnerProcessId);
-VOID LecReleaseTransfersForProcess(
+VOID LecReleaseTransfersForFile(
     _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
-    _In_ HANDLE OwnerProcessId);
+    _In_ PFILE_OBJECT OwnerFile);
+/* TransferMutex held, in a thread of the owning process. */
+NTSTATUS LecPinTransfer(_Inout_ PLECS65_TRANSFER Transfer);
+VOID LecUnpinTransfer(_Inout_ PLECS65_TRANSFER Transfer);
 VOID LecReleaseAllTransfers(_Inout_ PLECS65_DEVICE_EXTENSION DevExt);
 PLECS65_TRANSFER LecFindTransferOwned(
     _Inout_ PLECS65_DEVICE_EXTENSION DevExt,
     _In_ ULONG Token,
     _In_ HANDLE OwnerProcessId);
+
+/* Scoped DMA runtime; prepare/launch/finish require TransferMutex. */
+NTSTATUS LecDmaRuntimeStart(PLECS65_DEVICE_EXTENSION DevExt);
+VOID LecDmaRuntimeStop(PLECS65_DEVICE_EXTENSION DevExt);
+VOID LecDmaRuntimeSurprise(PLECS65_DEVICE_EXTENSION DevExt);
+NTSTATUS LecDmaPrepareTransfer(PLECS65_DEVICE_EXTENSION DevExt, PLECS65_TRANSFER Transfer);
+NTSTATUS LecDmaSelectTransfer(PLECS65_DEVICE_EXTENSION DevExt, PLECS65_TRANSFER Transfer);
+VOID LecDmaDeselectTransfer(PLECS65_DEVICE_EXTENSION DevExt, PLECS65_TRANSFER Transfer);
+NTSTATUS LecDmaClearStaleCompletion(PLECS65_DEVICE_EXTENSION DevExt,
+    volatile ULONG* InterruptStatus, volatile ULONG* CompletionControl);
+NTSTATUS LecDmaLaunchTransfer(PLECS65_DEVICE_EXTENSION DevExt,
+    volatile ULONG* CompletionControl, volatile ULONG* GoRegister, ULONG GoValue);
+NTSTATUS LecDmaFinishTransfer(PLECS65_DEVICE_EXTENSION DevExt,
+    PLECS65_TRANSFER Transfer, NTSTATUS OperationStatus);
+NTSTATUS LecForwardLockedIrp(PLECS65_DEVICE_EXTENSION DevExt, PIRP Irp, BOOLEAN IsPowerIrp);
+BOOLEAN LecEnterIoctl(PLECS65_DEVICE_EXTENSION DevExt);
+VOID LecLeaveIoctl(PLECS65_DEVICE_EXTENSION DevExt);
+VOID LecCloseIoAdmission(PLECS65_DEVICE_EXTENSION DevExt, BOOLEAN Resume);
+VOID LecOpenIoAdmission(PLECS65_DEVICE_EXTENSION DevExt);

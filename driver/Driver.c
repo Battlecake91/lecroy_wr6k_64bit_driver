@@ -96,6 +96,7 @@ DriverEntry(
     }
 
     DriverObject->MajorFunction[IRP_MJ_CREATE] = LecS65Create;
+    DriverObject->MajorFunction[IRP_MJ_CLEANUP] = LecS65Cleanup;
     DriverObject->MajorFunction[IRP_MJ_CLOSE] = LecS65Close;
     DriverObject->MajorFunction[IRP_MJ_DEVICE_CONTROL] = LecS65DeviceControl;
     DriverObject->MajorFunction[IRP_MJ_PNP] = LecS65Pnp;
@@ -114,24 +115,28 @@ LecS65AddDevice(
     )
 {
     UNICODE_STRING deviceName;
+    UNICODE_STRING deviceSddl;
     PDEVICE_OBJECT deviceObject = NULL;
     PLECS65_DEVICE_EXTENSION devExt;
     NTSTATUS status;
     ULONG i;
 
     RtlInitUnicodeString(&deviceName, LECS65_DEVICE_NAME);
+    RtlInitUnicodeString(&deviceSddl, LECS65_DEVICE_SDDL);
 
-    status = IoCreateDevice(
+    status = IoCreateDeviceSecure(
         DriverObject,
         sizeof(LECS65_DEVICE_EXTENSION),
         &deviceName,
         FILE_DEVICE_UNKNOWN,
         FILE_DEVICE_SECURE_OPEN,
         FALSE,
+        &deviceSddl,
+        NULL,
         &deviceObject);
 
     if (!NT_SUCCESS(status)) {
-        LecTrace("AddDevice: IoCreateDevice failed 0x%08X\n", status);
+        LecTrace("AddDevice: IoCreateDeviceSecure failed 0x%08X\n", status);
         return status;
     }
 
@@ -141,6 +146,12 @@ LecS65AddDevice(
     devExt->LegacyErrmShadow = (LONG)0xFFFFFFFFUL;
     KeInitializeMutex(&devExt->DallasMutex, 0);
     KeInitializeMutex(&devExt->TransferMutex, 0);
+    IoInitializeRemoveLock(&devExt->RemoveLock, LECS65_TAG, 0, 0);
+    ExInitializeRundownProtection(&devExt->IoRundown);
+    KeInitializeMutex(&devExt->IoLifecycleMutex, 0);
+    KeInitializeEvent(&devExt->IoClosingEvent, NotificationEvent, FALSE);
+    KeInitializeSpinLock(&devExt->DmaCompletionLock);
+    LecDmaCompletionInitialize(&devExt->DmaCompletion);
     InitializeListHead(&devExt->TransferList);
     devExt->NextTransferToken = 0;
     devExt->CurrentTransfer = NULL;
@@ -151,9 +162,17 @@ LecS65AddDevice(
     devExt->Self = deviceObject;
     devExt->PhysicalDeviceObject = PhysicalDeviceObject;
 
+    devExt->PowerUpWorkItem = IoAllocateWorkItem(deviceObject);
+    if (devExt->PowerUpWorkItem == NULL) {
+        LecTrace("AddDevice: IoAllocateWorkItem failed\n");
+        IoDeleteDevice(deviceObject);
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+
     devExt->LowerDeviceObject = IoAttachDeviceToDeviceStack(deviceObject, PhysicalDeviceObject);
     if (devExt->LowerDeviceObject == NULL) {
         LecTrace("AddDevice: IoAttachDeviceToDeviceStack failed\n");
+        IoFreeWorkItem(devExt->PowerUpWorkItem);
         IoDeleteDevice(deviceObject);
         return STATUS_NO_SUCH_DEVICE;
     }
@@ -211,70 +230,139 @@ LecS65Unload(
     LecTrace("Unload\n");
 }
 
-NTSTATUS
-LecS65PassThrough(
-    _In_ PDEVICE_OBJECT DeviceObject,
-    _Inout_ PIRP Irp
-    )
+/* Close admission before draining; the lifecycle mutex serializes STOP,
+ * power-down, power-up and START. No wait is performed with an IOCTL rundown
+ * reference. Resume is TRUE for a power-down that a power-up may undo. */
+VOID
+LecCloseIoAdmission(PLECS65_DEVICE_EXTENSION DevExt, BOOLEAN Resume)
 {
-    PLECS65_DEVICE_EXTENSION devExt;
+    BOOLEAN wasOpen;
 
-    devExt = (PLECS65_DEVICE_EXTENSION)DeviceObject->DeviceExtension;
+    KeWaitForSingleObject(&DevExt->IoLifecycleMutex, Executive, KernelMode, FALSE, NULL);
+    wasOpen = InterlockedExchange(&DevExt->IoAdmissionOpen, 0) != 0;
+    DevExt->ResumePending = Resume && (wasOpen || DevExt->ResumePending);
+    /* A client-chosen legacy wait must not hold up STOP, REMOVE or power-down. */
+    KeSetEvent(&DevExt->IoClosingEvent, IO_NO_INCREMENT, FALSE);
+    if (!DevExt->IoRundownClosed) {
+        ExWaitForRundownProtectionRelease(&DevExt->IoRundown);
+        DevExt->IoRundownClosed = TRUE;
+    }
+    KeReleaseMutex(&DevExt->IoLifecycleMutex, FALSE);
+}
 
+VOID
+LecOpenIoAdmission(PLECS65_DEVICE_EXTENSION DevExt)
+{
+    KeWaitForSingleObject(&DevExt->IoLifecycleMutex, Executive, KernelMode, FALSE, NULL);
+    if (!DevExt->DmaUnknownActive && !DevExt->DmaHardwareUnavailable) {
+        if (DevExt->IoRundownClosed) {
+            ExReInitializeRundownProtection(&DevExt->IoRundown);
+            DevExt->IoRundownClosed = FALSE;
+        }
+        KeClearEvent(&DevExt->IoClosingEvent);
+        InterlockedExchange(&DevExt->IoAdmissionOpen, 1);
+    }
+    KeReleaseMutex(&DevExt->IoLifecycleMutex, FALSE);
+}
+
+/* A program can be suspended at any time, for example before sleep. The critical
+ * region delays that until the request is done. A thread suspended in the middle
+ * would keep the rundown reference, and a power-down or STOP would hang. */
+BOOLEAN
+LecEnterIoctl(PLECS65_DEVICE_EXTENSION DevExt)
+{
+    KeEnterCriticalRegion();
+    if (DevExt->IoAdmissionOpen && !DevExt->DmaUnknownActive &&
+        ExAcquireRundownProtection(&DevExt->IoRundown)) {
+        if (DevExt->IoAdmissionOpen && !DevExt->DmaUnknownActive &&
+            !DevExt->DmaHardwareUnavailable) {
+            return TRUE;
+        }
+        ExReleaseRundownProtection(&DevExt->IoRundown);
+    }
+    KeLeaveCriticalRegion();
+    return FALSE;
+}
+
+VOID
+LecLeaveIoctl(PLECS65_DEVICE_EXTENSION DevExt)
+{
+    ExReleaseRundownProtection(&DevExt->IoRundown);
+    KeLeaveCriticalRegion();
+}
+
+NTSTATUS
+LecS65PassThrough(PDEVICE_OBJECT DeviceObject, PIRP Irp)
+{
+    PLECS65_DEVICE_EXTENSION devExt = DeviceObject->DeviceExtension;
+    NTSTATUS status = IoAcquireRemoveLock(&devExt->RemoveLock, Irp);
+    if (!NT_SUCCESS(status)) {
+        Irp->IoStatus.Status = status;
+        Irp->IoStatus.Information = 0;
+        IoCompleteRequest(Irp, IO_NO_INCREMENT);
+        return status;
+    }
     if (devExt->LowerDeviceObject == NULL) {
+        IoReleaseRemoveLock(&devExt->RemoveLock, Irp);
         Irp->IoStatus.Status = STATUS_INVALID_DEVICE_STATE;
         Irp->IoStatus.Information = 0;
         IoCompleteRequest(Irp, IO_NO_INCREMENT);
         return STATUS_INVALID_DEVICE_STATE;
     }
-
-    IoSkipCurrentIrpStackLocation(Irp);
-    return IoCallDriver(devExt->LowerDeviceObject, Irp);
+    return LecForwardLockedIrp(devExt, Irp, FALSE);
 }
 
 NTSTATUS
-LecS65Create(
-    _In_ PDEVICE_OBJECT DeviceObject,
-    _Inout_ PIRP Irp
-    )
+LecS65Create(PDEVICE_OBJECT DeviceObject, PIRP Irp)
 {
-    PLECS65_DEVICE_EXTENSION devExt =
-        (PLECS65_DEVICE_EXTENSION)DeviceObject->DeviceExtension;
-    LONGLONG count = InterlockedIncrement64(&devExt->CreateCount);
-
-    LecTrace("CREATE: pid=%p requestor=%s started=%u count=%lld\n",
-        PsGetCurrentProcessId(),
-        Irp->RequestorMode == UserMode ? "user" : "kernel",
-        devExt->Started,
-        count);
-
-    Irp->IoStatus.Status = devExt->Removed ? STATUS_DELETE_PENDING : STATUS_SUCCESS;
+    PLECS65_DEVICE_EXTENSION devExt = DeviceObject->DeviceExtension;
+    NTSTATUS status = IoAcquireRemoveLock(&devExt->RemoveLock, Irp);
+    if (NT_SUCCESS(status)) {
+        LONGLONG count = InterlockedIncrement64(&devExt->CreateCount);
+        LecTrace("CREATE: pid=%p requestor=%s started=%u count=%lld\n",
+            PsGetCurrentProcessId(), Irp->RequestorMode == UserMode ? "user" : "kernel",
+            devExt->Started, count);
+        status = devExt->Removed ? STATUS_DELETE_PENDING : STATUS_SUCCESS;
+        IoReleaseRemoveLock(&devExt->RemoveLock, Irp);
+    }
+    Irp->IoStatus.Status = status;
     Irp->IoStatus.Information = 0;
     IoCompleteRequest(Irp, IO_NO_INCREMENT);
-    return Irp->IoStatus.Status;
+    return status;
 }
 
+/* The last handle to this file object is closed. Requests may still run. */
 NTSTATUS
-LecS65Close(
-    _In_ PDEVICE_OBJECT DeviceObject,
-    _Inout_ PIRP Irp
-    )
+LecS65Cleanup(PDEVICE_OBJECT DeviceObject, PIRP Irp)
 {
-    PLECS65_DEVICE_EXTENSION devExt =
-        (PLECS65_DEVICE_EXTENSION)DeviceObject->DeviceExtension;
-    LONGLONG count = InterlockedIncrement64(&devExt->CloseCount);
-
-    LecTrace("CLOSE: pid=%p count=%lld\n", PsGetCurrentProcessId(), count);
-
-    /*
-     * The x86 driver releases process-owned registered transfers on the last
-     * process close. The x64 replacement uses opaque tokens rather than
-     * leaking kernel pointers, and always enforces owner identity.
-     */
-    LecReleaseTransfersForProcess(devExt, PsGetCurrentProcessId());
-
-    Irp->IoStatus.Status = STATUS_SUCCESS;
+    PLECS65_DEVICE_EXTENSION devExt = DeviceObject->DeviceExtension;
+    NTSTATUS status = IoAcquireRemoveLock(&devExt->RemoveLock, Irp);
+    if (NT_SUCCESS(status)) {
+        LecReleaseClientEvents(devExt, IoGetCurrentIrpStackLocation(Irp)->FileObject);
+        LecReleaseTransfersForFile(devExt, IoGetCurrentIrpStackLocation(Irp)->FileObject);
+        IoReleaseRemoveLock(&devExt->RemoveLock, Irp);
+    }
+    Irp->IoStatus.Status = status;
     Irp->IoStatus.Information = 0;
     IoCompleteRequest(Irp, IO_NO_INCREMENT);
-    return STATUS_SUCCESS;
+    return status;
+}
+
+/* No request of this file object is left. Catches a registration that was
+ * still running during cleanup. */
+NTSTATUS
+LecS65Close(PDEVICE_OBJECT DeviceObject, PIRP Irp)
+{
+    PLECS65_DEVICE_EXTENSION devExt = DeviceObject->DeviceExtension;
+    NTSTATUS status = IoAcquireRemoveLock(&devExt->RemoveLock, Irp);
+    if (NT_SUCCESS(status)) {
+        LONGLONG count = InterlockedIncrement64(&devExt->CloseCount);
+        LecTrace("CLOSE: pid=%p count=%lld\n", PsGetCurrentProcessId(), count);
+        LecReleaseTransfersForFile(devExt, IoGetCurrentIrpStackLocation(Irp)->FileObject);
+        IoReleaseRemoveLock(&devExt->RemoveLock, Irp);
+    }
+    Irp->IoStatus.Status = status;
+    Irp->IoStatus.Information = 0;
+    IoCompleteRequest(Irp, IO_NO_INCREMENT);
+    return status;
 }

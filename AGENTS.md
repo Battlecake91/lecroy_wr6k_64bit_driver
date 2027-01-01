@@ -13,9 +13,30 @@ It is not a project history, changelog, investigation log, or handoff archive.
 - New durable technical findings must be recorded in the appropriate canonical repository documentation.
 - Open a pull request only for a larger, self-contained step, not for every commit or small change. Collect commits on the working branch until then. Branch and merge-approval rules stay unchanged.
 
-## 2. Project goal
+## 2. Project goal and mandatory development contract
 
-Develop a safe, maintainable Windows x64 replacement driver for the LeCroy WR6k acquisition hardware.
+Owner authorization (2026-12-01): use `2f21a53d92ca283c42e322f2fc661c67a986e855` on `feature/oem100-ram-dma32` despite unresolved exact binary provenance. M1 and scoped DMA implementation/offline tests authorized; no live tests or installation.
+
+**OWNER BASELINE RECOVERED:** oem100.inf / 0.2026.930.54 with 2 GiB RAM
+works according to the owner's practical confirmation. Preserve that exact
+binary and configuration. The owner has approved the bounded RAM/DMA scope; do not broaden it. Source-to-binary
+identity remains unresolved; the previous September pin predates oem100.
+See the development contract and recovery ledger.
+
+Develop the functionally verified September x64 prototype into a safe,
+maintainable driver while preserving its working oscilloscope behavior.
+
+**Mandatory:** read and obey [the prototype-first development contract](docs/prototype-development-contract.md)
+and use [the recovery ledger](docs/prototype-recovery-ledger.md) for current work.
+These rules override previous development plans and handoffs. Only the owner
+may approve a change of direction, architecture, scope or these rules.
+No bulk merge of the November experimental branch into the prototype.
+Preserve safe DMA mapping and lifetime requirements; no unsafe fallback.
+Every source change needs a concrete defect/requirement and focused
+acceptance criteria. New regressions stop further live testing and take
+priority. Two unsuccessful correction attempts require root-cause analysis,
+not another speculative patch. Copy these rules onto any new source branch
+before coding. Dry/ABI/DMA success never substitutes for functional acceptance.
 
 Long-term release target:
 - normal installation without Windows test-signing mode;
@@ -32,8 +53,22 @@ Keep this section limited to the latest verified state. Replace obsolete values 
 - XStream on x64 has demonstrated real waveform acquisition and normal oscilloscope operation for the already-tested acquisition controls.
 - Last established real-PCI safe ABI baseline: 9/9 PASS.
 - Last established hardware regression milestone: 11/11 PASS.
-- A hardened native source implementation of legacy `SetOneRegister` IOCTL `0x0022303C` exists, but its newest source revision has not yet been confirmed here as Windows-built, loaded, or hardware-verified.
+- Owner-confirmed functional package: oem100.inf, 0.2026.930.54, with
+  2 GiB installed RAM. Historical package hashes verified; independent
+  postboot installed hash not yet supplied. See `docs/status.md`.
+- A hardened native source implementation of legacy `SetOneRegister` IOCTL `0x0022303C` is present in the merged development revision. Debug and Release x64 builds are verified; loading and hardware behavior are not.
 - The original 43-entry legacy register list and the query/set record ABI are understood well enough for the current native implementation.
+- Batch 37 reported 22,627 successful DMA transactions but failed functional
+  qualification: unavailable channel settings, suspect waveform, repeated
+  relay switching on every acquisition. Further live work is stopped.
+- Preserve source pin `27fcb8c50ed7fb6a8dedc82800ffe382da17f689`;
+  it predates the oem100 CFDC2400 changes. Candidate source is
+  `2f21a53d92ca283c42e322f2fc661c67a986e855`; provenance remains open. Active source branch:
+  `feature/oem100-ram-dma32`. Failed recovery branch is evidence only.
+  No live tests without specific owner approval. The bounded RAM/DMA implementation is authorized.
+- Suspend/resume is a separate unresolved workstream: live PCI Command
+  and BAR assignments were lost despite reported D0. Confirm decode and
+  resource correspondence before MMIO after resume.
 - Dallas WRITE `0x00223088` and serial FPGA/GPIO writer `0xCFDC2130` remain deliberately absent from the native driver.
 
 Detailed and rapidly changing test status belongs in `docs/status.md`, not in this file.
@@ -48,6 +83,7 @@ Only cross-cutting facts that future work must know belong here.
   - setter request DWORD `+0x101` contains the zero-based register-list index;
   - setter DWORD `+0x106` contains the requested value.
 - Native register access must resolve only known BAR/offset mappings and validate lengths, indices, and ranges before touching hardware.
+- Neither original x86 timeout cleanup nor physical acquisition completion currently proves WR6k DMA bus-idle. Draft x64 quarantine of indeterminate transfers deliberately retains pinned pages until restart and is not a production-grade abort/recovery solution. See `docs/dma-lifetime-and-timeout.md`.
 - The original x86 driver's unchecked behaviors are evidence, not implementation requirements. The x64 replacement should harden them.
 - Private/vendor binaries may be analyzed locally but must never be committed.
 
@@ -70,6 +106,10 @@ This section contains only work that is currently relevant across workstreams.
 
 Current project-wide decision:
 - Prioritize safe PnP/remove/power and outstanding-I/O lifetime handling, including DMA, IRQ, DPC and timer quiescence, before expanding native hardware-write features. See `docs/legacy-x86-x64-gap-audit.md` for evidence and implementation order.
+- Owner has recovered real operation with oem100 and 2 GiB RAM. Keep the
+  working reference unchanged. Use the owner-accepted source pin and implement only the scoped memory-addressing correction.
+  No broad recovery integration or live tests without fresh owner approval.
+  The bounded RAM/DMA implementation and offline builds are authorized. Defer unrelated work.
 
 Deliberately deferred:
 - Dallas WRITE support until disposable/recoverable hardware is available.
@@ -133,6 +173,7 @@ Treat this file as a bounded current-state document.
 Keep the implementation chat alive as long as practical and protect its context from analysis-heavy work.
 
 - The active implementation chat is the single writer for the current coding workstream.
+- The remote ChatGPT implementation chat owns source changes, builds, CI, test interpretation and documentation. Local Codex is reserved for necessary local diagnostics and execution of prepared tests, not parallel development. Prefer direct owner-operated commands when practical. Respect tool limitations and obtain fresh owner approval for active hardware experiments.
 - Its primary responsibilities are implementation, integration, documentation updates, test interpretation, and maintaining continuity of its own changes.
 - It should avoid performing deep reverse engineering, broad trace analysis, large binary inspection, or exploratory research when that work can be delegated to a separate analysis chat.
 - When analysis is needed, the implementation chat should formulate a narrow task describing:
@@ -160,7 +201,7 @@ Minimize context use without sacrificing correctness.
 At the start of a normal chat:
 1. Read `AGENTS.md`.
 2. Read only the topic-specific handoff explicitly named by the owner, if one is supplied.
-3. Read no other documentation automatically.
+3. Read the mandatory prototype-first development contract and recovery ledger. Read no other documentation automatically.
 
 For repository inspection:
 1. Prefer filename, symbol, or exact-text search.

@@ -1,0 +1,26 @@
+name: oem100 WDK compile review
+
+on:
+  push:
+    branches:
+      - feature/oem100-ram-dma32
+    paths:
+      - 'driver/**'
+      - '.github/workflows/oem100-wdk-build.yml'
+      - 'scripts/build-oem100-ci.ps1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wdk-compile:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile and link x64 kernel driver without installation
+        shell: powershell
+        run: .\scripts\build-oem100-ci.ps1
