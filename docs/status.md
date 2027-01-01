@@ -116,13 +116,11 @@ branch `feature/common-buffer-pool-20261230`. DMA uses a driver-owned 16 MiB
 pool. Hardware batch 11/11, sweep 24/24, native XStream suite 14 PASS, 0 FAIL,
 3 SKIP. Candidate 1 (oem115.inf) and oem100 remain in the Driver Store.
 
-**Installed now:** oem133.inf / 0.2027.101.1, source `e1750eb` on the local branch
+**Installed now:** oem134.inf / 0.2027.101.2, source `148d202` on the branch
 `integration/main-merge-20270101`, which joins `main` with the pool driver. The only driver
-difference from 0.2026.1231.5 is `SetOneRegister` from `main`. Hardware batch 11/11 before and
-after the native suite, suite 21 PASS, 0 FAIL, 1 SKIP. `SetOneRegister` was not called.
-
-**Prepared, not installed:** 0.2027.101.2, source `148d202`. It refuses the registers in
-`SetOneRegister` that only the driver may program (R18). See
+difference from 0.2026.1231.5 is `SetOneRegister` from `main`, which refuses the registers
+that only the driver may program (R18). Hardware batch 11/11 before and after the native
+suite, suite 21 PASS, 0 FAIL, 1 SKIP. `SetOneRegister` was not called on the scope. See
 [merged driver](oem100-ram-dma-compatibility.md#merged-driver-2027-01-01).
 
 **Before that:** oem132.inf / 0.2026.1231.5, source `7f76b4d`. It adds sleep support

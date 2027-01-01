@@ -1717,7 +1717,7 @@ switched off.
 
 ## Merged driver (2027-01-01)
 
-The local branch `integration/main-merge-20270101` starts at `main` `8158c71` and joins the pool
+The branch `integration/main-merge-20270101` starts at `main` `8158c71` and joins the pool
 driver, the docs, the test corrections and the touch driver. From `analysis/re-closure-20261230`
 only its three documentation commits were taken, because that branch carries the older DMA code.
 
@@ -1736,9 +1736,7 @@ Rollback: `pnputil /delete-driver oem133.inf /uninstall`. The device then uses
 | Offline tests, integration test, release build | 16 of 16, PASS, PASS |
 | Hardware batch after the installation and after the suite | 11/11 both times |
 | Native XStream suite, 12 M samples on four channels and roll mode included | 21 PASS, 0 FAIL, 1 SKIP (no probe name given) |
-| Recorded driver requests | 28,724, none failed, no `0x0022303C` among them |
-
-Sleep was not repeated with this package. Its power code is unchanged.
+| Recorded driver requests | 28,723, none failed, no `0x0022303C` among them |
 
 **SetOneRegister reopened a closed path (R18).** The function from `main` checked length and
 index only. Any logged-on user who can open the device could write the DMA address and GO
@@ -1757,8 +1755,17 @@ recorded writing. The new `test-set-one-register` runs the real function and the
 the host: 13 checks PASS, six deliberate faults caught. All 17 offline tests, the
 integration test and the release build pass.
 
-Packaged as 0.2027.101.2 from `148d202`, not installed:
+Installed from `148d202` as oem134.inf / 0.2027.101.2:
 
     SYS 4DC7774AB47718EB6751E56722C10C53F9989BADCE2BC28B2F59A50EE3AE1336
     INF B65F74B06E3D911B962C230FA7390CFE1B28A822180A1B78EB6F4809AA0510ED
     CAT 18C3021AA0B465AB2733B8D8E510C1B09E11BD2783439F3B3880896789264415
+
+Rollback: `pnputil /delete-driver oem134.inf /uninstall`. The device then uses
+0.2027.101.1 (oem133.inf).
+
+Hardware batch 11/11 after the installation and after the suite. Native XStream suite:
+21 PASS, 0 FAIL, 1 SKIP. 46,159 recorded requests, none failed, no `0x0022303C` among them.
+
+**Not tested.** The refusal of a protected register on the scope. Sleep was not repeated with
+the merged driver, its power code is unchanged.

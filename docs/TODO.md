@@ -5,8 +5,7 @@ This file tracks unfinished work and deferred features. The current, verified ca
 ## Merge into main
 
 - [ ] **Take `integration/main-merge-20270101` into `main`.** Owner decision. The merged driver
-  0.2027.101.1 passed the hardware batch and the native XStream suite.
-- [ ] **Install and test 0.2027.101.2** (`148d202`), which closes R18. Owner approval needed.
+  0.2027.101.2 passed the hardware batch and the native XStream suite.
 - [ ] **Review the 47 open pull requests** from October and November 2026 after the merge.
   They belong to superseded branches. Owner decision.
 
