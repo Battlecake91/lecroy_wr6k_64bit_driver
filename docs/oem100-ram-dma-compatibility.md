@@ -1769,3 +1769,69 @@ Hardware batch 11/11 after the installation and after the suite. Native XStream 
 
 **Not tested.** The refusal of a protected register on the scope. Sleep was not repeated with
 the merged driver, its power code is unchanged.
+
+## Driver Verifier (2027-01-01 and 2027-01-02)
+
+Driver under test: 0.2027.101.2 (`148d202`, oem134.inf), Windows 10 build 19045, kernel
+10.0.19041.6456, `LecS65AcqDrv.sys` only.
+
+**Do not switch DMA checking on with `verifier /volatile`.** The first attempt did, without a
+restart, and the PC stopped on 2027-01-01 at 19:03:20 with bug check `0xE6`, parameter 1 `0x18`
+("driver has attempted to access an adapter that has already been released"). The stack is
+`LecS65Pnp` -> `LecDmaRuntimeStart` -> `LecDmaAllocateCommonTable` -> `VfAllocateCommonBuffer`.
+The driver had requested the adapter with `IoGetDmaAdapter` immediately before. The minidump
+and the kernel code show why Windows objected:
+
+1. `VfSetVerifierInformation` calls `ViHalApplySettings` before it stores the new flag word, so
+   that function decides on the old flags. Switching DMA checking on sets
+   `ViDMADisabledNoRebootNeeded` to 1, switching it off enables the checks. The dump holds the
+   flag word `0x8BB` together with `ViDMADisabledNoRebootNeeded` = 1.
+2. `verifier /volatile /adddriver` set the flags back to 0. The kernel log of the second load
+   says `flags 0x0`. By rule 1 that load was the one with DMA bookkeeping. The verifier keeps
+   its record of the adapter, and a reference to it, after the driver has released the adapter.
+3. At the third load `VfGetDmaAdapter` skipped its bookkeeping because of the switch and did
+   not remove the old record. `HalGetAdapterV3` looks for an existing adapter of the device
+   first and returned the same object, still with the verifier's function table.
+4. The first call through that table found the old record with a count of 0.
+
+The record in the dump names the previous, unloaded driver image as its creator, which agrees
+with this order. The command that started the third load was not recorded, and the crash was
+not reproduced. No driver change follows from it.
+
+Use this instead. The settings apply to the next start only:
+
+    verifier /flags 0x209BB /driver LecS65AcqDrv.sys
+    verifier /bootmode oneboot
+
+**Result: no violation.** One start with these settings, 2027-01-01 20:49 to 2027-01-02, XStream
+8.5.1.1. Special pool, IRQL, pool tracking, I/O verification, deadlock detection, DMA checking,
+security checks, miscellaneous checks and DDI compliance checking were active
+(`0x209BB`, confirmed by `verifier /query` and by the kernel log of every load).
+
+| Check under Driver Verifier | Result |
+| --- | --- |
+| Start of the PC with the card driver | no violation, card OK |
+| Normal use of XStream by the owner from 23:19 to about 02:03 | no violation, about 2.9 million requests since the start of the PC |
+| Hardware batch, before and after the reloads, three times | 11/11 each time |
+| Native XStream suite with a fresh start of XStream, last three of four runs | 21 PASS, 0 FAIL, 1 SKIP each time; 79,067 recorded requests, none failed |
+| Card disabled and enabled three times (Unload, pool release, new adapter) | no violation, no leaked allocation, card OK |
+
+The third and fourth load are the case that crashed after the volatile switch.
+
+**First suite run: no input signal.** The run at 02:05 stopped at the C1 amplitude, 0.012 V instead
+of 0.7 V. The acquisitions before it delivered new numeric data, and no request failed.
+Every start command common to the good runs was also sent in this run. The signal was there
+again at 02:09 and stayed for the next three runs, with no change to the driver. The cause is not
+known; a loose probe would explain it.
+
+That run also showed a defect in `tests/xstream/test-xstream-native.vbs`: without a signal
+XStream returns no frequency, the script ended with an error, and the time base, vertical scale,
+offset and P1 kept the test values. The script now reports FAIL, restores the settings and
+continues. Checked with stand-in objects: the old version stops, the new version reports and restores.
+
+**Disabling the card while XStream is open.** Windows refuses it (event 225, `pnputil` exit 3010) and
+XStream continues, but the card is then marked to be disabled at the next start
+(`ConfigFlags` = 1) and `pnputil` refuses to enable it. `Enable-PnpDevice` clears the mark.
+
+**Not covered.** Surprise removal, a failed START, sleep and the board error path under Driver
+Verifier, low-resource simulation, and systems other than this one.

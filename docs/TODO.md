@@ -16,8 +16,9 @@ Evidence for all items: [RAM/DMA compatibility](oem100-ram-dma-compatibility.md)
   `feature/common-buffer-pool-20261230`). The 3,334,144-byte request
   completes with 8 GiB.
 - [ ] **Qualify the pool package further.** Voltage against a
-  second instrument (within 3 % of the calibration output), power-off start, Driver
-  Verifier, MTT and the 2 GiB comparison. All 13 offline tests are in a CI workflow
+  second instrument (within 3 % of the calibration output), power-off start,
+  MTT and the 2 GiB comparison. Driver Verifier with the standard settings passed on
+  2027-01-02 without a violation. All 13 offline tests are in a CI workflow
   (`31c4d59`), which passed on GitHub for that commit (run 52935474964, 2026-12-31). The endurance run of 2026-12-31 passed 113 of 116 cycles with 16.9
   million recorded requests and none failed. In the other three the live view paused
   beside a background download that used the processor.
@@ -52,7 +53,7 @@ Evidence for all items: [RAM/DMA compatibility](oem100-ram-dma-compatibility.md)
 
 ## Active compatibility work
 
-- [ ] **P0: qualify STOP, SURPRISE_REMOVE, REMOVE and failed START.** The driver has a remove lock and request admission, masks the board before it disconnects the interrupt (R8), flushes the DPC, cancels the timer, and refuses DMA without a connected interrupt. Still missing: Driver Verifier and the abnormal cases on hardware. Background: [gap audit](legacy-x86-x64-gap-audit.md).
+- [ ] **P0: qualify STOP, SURPRISE_REMOVE, REMOVE and failed START.** The driver has a remove lock and request admission, masks the board before it disconnects the interrupt (R8), flushes the DPC, cancels the timer, and refuses DMA without a connected interrupt. Driver Verifier with the standard settings found no violation in START, STOP by disabling the card, REMOVE and Unload (2027-01-02, 0.2027.101.2). Still missing: SURPRISE_REMOVE and failed START on hardware. Background: [gap audit](legacy-x86-x64-gap-audit.md).
 - [ ] **P1: restore the remaining ABI parity.** Done: sleep and resume (R17), cleanup per handle (R10), no register write past the interrupt shadow (R7, R18). Open: CFDC2180 pending-event replay, missing CFDC2110 opcodes and multi-channel acquisition. Dallas WRITE and serial FPGA programming stay hardware-gated until safe isolated validation. See [gap audit](legacy-x86-x64-gap-audit.md).
 
 - [ ] **Compare original WDM lifetime/dispatch semantics against the native x64 implementation.** The static original-driver audit now establishes **527** internal functions and **28** exact `IRP_MJ` dispatch slots: `CREATE=0x10E3A`, `CLOSE=0x10EAF`, `CLEANUP=0x10F30`, `READ/WRITE=0x118E4`, `DEVICE_CONTROL=0x11018`, `POWER=0x1B096`, `SYSTEM_CONTROL=0x10CEA`, `PNP=0x1A6EA`; the remaining 19 majors use `0x10C18` (STATUS_NOT_IMPLEMENTED). Align actual IRP ownership, queued cancel/completion, PnP/power transitions and unknown-IOCTL hardening with the new reference [architecture](legacy-driver-architecture.md). Review the exact PnP/power minor policy flags and the three 32-byte hardware helper records when necessary. This is a documentation/ABI comparison task before any source changes or hardware regression.

@@ -123,6 +123,12 @@ that only the driver may program (R18). Hardware batch 11/11 before and after th
 suite, suite 21 PASS, 0 FAIL, 1 SKIP. `SetOneRegister` was not called on the scope. See
 [merged driver](oem100-ram-dma-compatibility.md#merged-driver-2027-01-01).
 
+**Driver Verifier passed on 2027-01-02** with the standard settings (`0x209BB`) for this package:
+start of the PC, hardware batch 11/11 three times, three complete native suites, three reloads of
+the card and normal use of XStream, no violation. A crash on 2027-01-01 came from switching the
+verifier on without a restart, not from the driver. See
+[Driver Verifier](oem100-ram-dma-compatibility.md#driver-verifier-2027-01-01-and-2027-01-02).
+
 **Before that:** oem132.inf / 0.2026.1231.5, source `7f76b4d`. It adds sleep support
 (R17). Hardware batch 11/11, native suite 21 PASS, 0 FAIL, 1 SKIP. **Sleep (S3) works**
 with XStream measuring and with XStream closed: the card comes back by itself about 4 s after

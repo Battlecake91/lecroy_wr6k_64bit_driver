@@ -64,6 +64,6 @@ scripts, the hardware and XStream suites, and payload redaction in `lecdiag` and
 output and the live trace ring still contain them.
 
 Not reviewed in full: `lecwatch` UI code, `xstream-ioctl-trace` hooks, the trace
-comparison scripts and `ExportSelected.java`. No fresh Ghidra run, no static
-analyzer and no Driver Verifier run was made. The earlier phase2c batches were
+comparison scripts and `ExportSelected.java`. No fresh Ghidra run and no static
+analyzer run was made. Driver Verifier was run later, on 2027-01-02, without a violation. The earlier phase2c batches were
 checked only where named above.
